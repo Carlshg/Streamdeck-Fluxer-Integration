@@ -16,7 +16,10 @@ app.whenReady().then(async () => {
     if (/^[ABCD]$/.test(title)) fs.appendFileSync(log,title+"\n");
   });
   await view.loadFile(path.join(__dirname,"electron-fixture.html"),{query:{language:process.env.DECKSHARE_FIXTURE_LANG}});
-  view.showInactive();
+  // Model joining a call first, then switching to the game.
+  view.show();
+  view.focus();
+  await new Promise(resolve=>setTimeout(resolve,300));
 
   // Cover the call window and observe even a brief switch away from the simulated game.
   const game = gameRef = new BrowserWindow({

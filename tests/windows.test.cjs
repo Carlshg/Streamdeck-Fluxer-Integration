@@ -40,11 +40,14 @@ for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the
   const fixtureSource=original.replace(/foreach \(string name in new string\[\] \{ "Fluxer"[\s\S]*?using \(proc\) pids\.Add\(\(uint\)proc\.Id\);/,
                                        "pids.Add((uint)"+ui.pid+");");
   assert.notEqual(fixtureSource,original);
-  fs.writeFileSync(file,fixtureSource);
+  // Record only synthetic controls from this fixture when diagnosing a Windows test failure.
+  const marker = "ControlType type = e.Cached.ControlType;";
+  fs.writeFileSync(file,fixtureSource.replace(marker, marker +
+    ' Console.Error.WriteLine(hwnd+" "+type.ProgrammaticName+" "+name+" enabled="+e.Cached.IsEnabled+" offscreen="+e.Cached.IsOffscreen);'));
   const bridge=connect((executable,args,options)=>{
     options.env.DECKSHARE_SOURCE=file;
     const worker=spawn(executable,args,options);
-    worker.stderr.on("data", bytes=>{compiler+=bytes;});
+    worker.stderr.on("data", bytes=>{compiler=(compiler+bytes).slice(-1800);});
     return worker;
   });
   t.after(()=>bridge.close());
