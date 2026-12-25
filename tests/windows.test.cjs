@@ -22,7 +22,7 @@ for (const host of hosts) test("Windows UI Automation opens tabs and invokes the
   const ui = host === "WPF"
     ? spawn("powershell.exe",["-NoLogo","-NoProfile","-NonInteractive","-STA","-Command",script],options)
     : spawn(require("electron"),[path.join(__dirname,"electron-fixture.cjs")],
-            {...options,env:{...process.env,DECKSHARE_FIXTURE_LOG:logfile,DECKSHARE_FIXTURE_LANG:host.slice(-2)}});
+            {...options,windowsHide:false,env:{...process.env,DECKSHARE_FIXTURE_LOG:logfile,DECKSHARE_FIXTURE_LANG:host.slice(-2)}});
   let output="", error="", compiler="";
   const signals=()=>host==="WPF" ? output : (fs.existsSync(logfile) ? fs.readFileSync(logfile,"utf8") : "");
   ui.stdout.on("data", bytes=>{output+=bytes;});
@@ -34,6 +34,7 @@ for (const host of hosts) test("Windows UI Automation opens tabs and invokes the
   assert.ok(Number.isInteger(ui.pid) && ui.pid>0);
   for (let i=0;i<120 && !signals().includes("ready") && ui.exitCode===null;i++) await delay(100);
   assert.match(signals(),/ready/,error || "No test window appeared");
+  if (host!=="WPF") assert.match(signals(),new RegExp("ready "+ui.pid+" visible=true"));
   const original=fs.readFileSync(path.join(__dirname,"../dev.deckshare.fluxer.sdPlugin/bin/WindowsBridge.cs"),"utf8");
   const fixtureSource=original.replace(/foreach \(string name in new string\[\] \{ "Fluxer"[\s\S]*?using \(proc\) pids\.Add\(\(uint\)proc\.Id\);/,
                                        "pids.Add((uint)"+ui.pid+");");
@@ -59,7 +60,7 @@ for (const host of hosts) test("Windows UI Automation opens tabs and invokes the
       if (v.kind==="helper") break;
       await delay(150);
     }
-    assert.fail("Expected "+kind+" "+(tab || "")+", saw "+JSON.stringify(v)+"\n"+compiler+"\n"+error);
+    assert.fail("Expected "+kind+" "+(tab || "")+", saw "+JSON.stringify(v)+"\n"+compiler+"\n"+error+"\n"+signals());
   }
   await until("home");
   await expect("open","done");
