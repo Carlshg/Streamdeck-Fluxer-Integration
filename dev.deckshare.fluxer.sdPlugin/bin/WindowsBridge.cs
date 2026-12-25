@@ -17,6 +17,7 @@ namespace DeckShare
     {
         private delegate bool WindowVisitor(IntPtr hwnd, IntPtr param);
         [DllImport("user32.dll")] private static extern bool EnumWindows(WindowVisitor visitor, IntPtr param);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
         [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
         [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
         [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
@@ -96,6 +97,23 @@ namespace DeckShare
         }
 
         private static View ReadView(IntPtr hwnd)
+        {
+            View view = ReadControls(hwnd);
+            if (view.Kind != "wait" && view.Kind != "unreadable") return view;
+
+            // Electron can expose just its frame menus to a top-level UIA query.
+            // Ask the visible web content directly, without activating the window.
+            uint parentPid, renderPid;
+            IntPtr renderer = FindWindowEx(hwnd, IntPtr.Zero, "Chrome_RenderWidgetHostHWND", null);
+            if (renderer == IntPtr.Zero || !IsWindowVisible(renderer) ||
+                GetWindowThreadProcessId(hwnd, out parentPid) == 0 ||
+                GetWindowThreadProcessId(renderer, out renderPid) == 0 || parentPid != renderPid)
+                return view;
+            View content = ReadControls(renderer);
+            return content.Kind == "unreadable" ? view : content;
+        }
+
+        private static View ReadControls(IntPtr hwnd)
         {
             AutomationElement root = AutomationElement.FromHandle(hwnd);
             View view = new View();

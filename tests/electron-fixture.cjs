@@ -20,22 +20,28 @@ app.whenReady().then(async () => {
   view.show();
   view.focus();
   await new Promise(resolve=>setTimeout(resolve,300));
+  const signal = value=>fs.appendFileSync(log,value+"\n");
+  signal("call-open");
+  if (process.env.DECKSHARE_FIXTURE_SETUP==="checked") {
+    while(!fs.existsSync(log+".checked")) await new Promise(r=>setTimeout(r,50));
+  }
 
   // Cover the call window and observe even a brief switch away from the simulated game.
   const game = gameRef = new BrowserWindow({
     ...view.getBounds(), show:false,
     webPreferences:{sandbox:true, contextIsolation:true, nodeIntegration:false}
   });
+  if (process.env.DECKSHARE_FIXTURE_SETUP==="partial") game.setSize(400,300);
   await game.loadURL("data:text/html,<title>Game</title><p>Keep this window active</p>");
   game.show();
   game.focus();
   for (let i=0; i<40 && !game.isFocused(); i++) await new Promise(r=>setTimeout(r,50));
-  const signal = value=>fs.appendFileSync(log,value+"\n");
   game.on("blur",()=>signal("game-lost-focus"));
   view.on("focus",()=>signal("call-gained-focus"));
   game.webContents.on("before-input-event",(_event,input)=>{
     if (input.key==="Escape") signal("game-received-escape");
   });
   signal("ready "+process.pid+" visible="+view.isVisible()+" game="+game.isFocused());
+  setTimeout(async ()=>signal("page "+await view.webContents.executeJavaScript("document.visibilityState")),650);
 });
 app.on("window-all-closed",()=>app.quit());
