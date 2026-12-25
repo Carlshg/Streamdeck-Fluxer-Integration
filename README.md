@@ -8,11 +8,17 @@ Use a **Stream Deck Neo** or **Stream Deck +** to pick the monitor or window you
 
 ## Install
 
+**Updating a Neo from 1.0.0?** Install version 1.0.1 over the original plugin and accept the profile prompt. The previous version used the wrong [Elgato device type](https://docs.elgato.com/streamdeck/sdk/guides/devices/) for the Neo. It showed a warning triangle before it could request the picker. **Check Fluxer** now shows the plugin version and the detected model.
+
 1. Use the latest Elgato Stream Deck app on Windows 10 or 11. The plugin uses Stream Deck’s bundled Node.js 24 runtime and requires Stream Deck 7.1 or later.
 2. Double-click the downloaded `.streamDeckPlugin` file and accept the local install. You can inspect the complete source in this repo.
 3. Drag **DeckShare for Fluxer → Share Screen** onto one key in your normal profile. Leave **Picker Key** for the bundled layouts.
 4. Join a call in the Fluxer Windows app. Leave the app window open with the call controls available. Use **Check Fluxer** in the key settings to test detection without starting a share. The check can restore or bring Fluxer forward.
-5. Press your Share Screen key. Accept Stream Deck’s prompt to install the matching picker profile on first use. If the picker is idle, press the top-left **Share** key.
+5. Press your Share Screen key. Accept Stream Deck’s prompt to install the matching picker profile during installation on Neo or on first use on Stream Deck +. If the picker is idle, press the top-left **Share** key.
+
+### Backup Neo layout
+
+If Stream Deck skips the profile prompt and the key still won’t switch layouts, install the plugin first, then download [DeckShare-Neo.streamDeckProfile](https://github.com/Carlshg/Streamdeck-Fluxer-Integration/raw/refs/heads/main/out/DeckShare-Neo.streamDeckProfile). Double-click the profile and select **DeckShare Neo (manual)** in Stream Deck. Press the top-left **Share** key. This separate layout runs the picker directly and stays on its page when finished. Use Stream Deck’s profile menu to return to your usual layout.
 
 ## Pick a source
 
@@ -36,7 +42,7 @@ To end a broadcast, press your usual **Share Screen** key and then the red **Sto
 - **Open Fluxer / Show Fluxer / Join a call** — Restore the app from the system tray. Join a voice call, close unrelated dialogs and make sure your channel allows screen sharing. Keep the call controls visible.
 - **Check access / Focus Fluxer / Helper error** — Run both apps as a normal Windows user. The helper uses Windows PowerShell 5.1 and the desktop .NET Framework. If your PC blocks PowerShell or in-memory compilation, use Fluxer’s own picker and leave the security policy in place.
 - **Check picker / Pick again** — The current app may use different control names, the selected tab or window may have changed, or Windows accessibility may be unavailable. Retry with Fluxer visible. This version recognizes English and German controls in the desktop app.
-- **No picker profile** — Accept the install prompt when it appears. If it was dismissed, wait a minute and press the key again. For a manual fallback, fill a separate 4 × 2 page with eight **Picker Key** actions. Press the top-left key to open the picker and navigate away manually when done.
+- **No picker profile** — Try the [backup Neo layout](#backup-neo-layout). Alternatively, fill a separate 4 × 2 page with eight **Picker Key** actions. Press the top-left key to open the picker and navigate away manually when done.
 - If a Fluxer dialog remains open after **Cancel**, dismiss it with Escape in Fluxer. The plugin leaves a previously open picker alone.
 
 ## How it works
@@ -54,6 +60,8 @@ The repository includes the generated PNGs. Rebuild the profiles and installer w
 ```sh
 python build/profiles.py
 node --test tests/picker.test.js tests/windows.test.cjs
+npm install --no-save --no-package-lock @elgato/schemas@0.7.1
+node --test tests/device-types.test.mjs
 python -m pip install websockets==16.0
 python tests/package_test.py
 ```

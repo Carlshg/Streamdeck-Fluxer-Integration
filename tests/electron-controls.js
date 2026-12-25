@@ -7,8 +7,10 @@ const german=new URLSearchParams(location.search).get("language")==="de";
 const words=german
   ? ["Bildschirm teilen","Bildschirmfreigabe beenden","Anwendungen","Gesamter Bildschirm","Bildschirm teilen"]
   : ["Share your screen","End screen share","Applications","Entire screen","Share screen"];
+let sidebar=false;
 function setLive(live){
-  call.setAttribute("aria-label",words[Number(live)]);
+  const menuLabel=german?"Bildschirmfreigabe konfigurieren oder beenden":"Configure or end screen share";
+  call.setAttribute("aria-label",live && sidebar ? menuLabel : words[Number(live)]);
   call.setAttribute("aria-pressed",String(live));
   call.textContent=live?"Live":"Ready";
 }
@@ -23,6 +25,7 @@ function tab(display){
     card.onclick=()=>{
       document.title=(display?"CD":"AB")[index];
       dialog.close();
+      sidebar=!display;
       setLive(true);
     };
     return card;
@@ -34,6 +37,15 @@ byId("displays").textContent=words[3];
 byId("apps").onclick=()=>tab(false);
 byId("displays").onclick=()=>tab(true);
 call.onclick=()=>{
-  if (call.getAttribute("aria-pressed")==="true") setLive(false);
+  if (call.getAttribute("aria-pressed")==="true" && sidebar) {
+    const menu=document.createElement("div");
+    menu.setAttribute("role","menu");
+    const stop=document.createElement("button");
+    stop.setAttribute("role","menuitem");
+    stop.textContent=german?"Streaming beenden":"Stop streaming";
+    stop.onclick=()=>{ menu.remove();setLive(false); };
+    menu.appendChild(stop);
+    document.body.appendChild(menu);
+  } else if (call.getAttribute("aria-pressed")==="true") setLive(false);
   else { tab(false);dialog.showModal(); }
 };

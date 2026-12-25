@@ -1,5 +1,4 @@
 """Build the two Windows picker profiles and bundle a local Stream Deck installer."""
-from io import BytesIO
 from pathlib import Path
 from uuid import UUID, uuid5, NAMESPACE_URL
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
@@ -8,7 +7,7 @@ import json
 root = Path(__file__).resolve().parents[1]
 folder = root / 'dev.deckshare.fluxer.sdPlugin'
 manifest = json.loads((folder / 'manifest.json').read_text(encoding='utf-8'))
-models = {7: ('20GBD9901', 'Plus'), 8: ('20GBJ9901', 'Neo')}
+models = {7: ('20GBD9901', 'Plus'), 9: ('20GBJ9901', 'Neo')}
 
 def entry(archive, name, data):
     item = ZipInfo(name, date_time=(2026, 12, 25, 0, 0, 0))
@@ -24,11 +23,12 @@ def uid(value):
     # Stable UUIDs keep the profile identity constant across rebuilds.
     return str(UUID(bytes=uuid5(NAMESPACE_URL, manifest['UUID'] + '/' + value).bytes, version=4))
 
-def build_profile(profile):
+def build_profile(profile, *, standalone=False):
     model, variant = models[profile['DeviceType']]
-    archive_path = folder / (profile['Name'] + '.streamDeckProfile')
+    archive_path = (root / 'out/DeckShare-Neo.streamDeckProfile' if standalone
+                    else folder / (profile['Name'] + '.streamDeckProfile'))
     archive_path.parent.mkdir(parents=True, exist_ok=True)
-    name = 'Fluxer Picker ' + variant
+    name = 'DeckShare Neo (manual)' if standalone else 'Fluxer Picker ' + variant
     directory = uid(name).upper() + '.sdProfile/'
     current, default = (uid(name + suffix) for suffix in ('/picker', '/default'))
     tile = manifest['Actions'][1]
@@ -39,7 +39,7 @@ def build_profile(profile):
             actions[xy] = {
                 'ActionID': uid(name + '/' + xy), 'LinkedTitle': True, 'Name': tile['Name'],
                 'Plugin': {k: manifest[k] for k in ('Name', 'UUID', 'Version')},
-                'Resources': None, 'Settings': {'bundled': True}, 'State': 0,
+                'Resources': None, 'Settings': {'bundled': not standalone}, 'State': 0,
                 'States': [{'ShowTitle': False, 'Title': ''}], 'UUID': tile['UUID']
             }
     bundle = {
@@ -58,6 +58,8 @@ def build_profile(profile):
 def build_installer():
     for profile in manifest['Profiles']:
         build_profile(profile)
+        if models[profile['DeviceType']][1] == 'Neo':
+            build_profile(profile, standalone=True)
     (root/'out').mkdir(exist_ok=True)
     output = root / 'out/DeckShare-Fluxer.streamDeckPlugin'
     with ZipFile(output, 'w') as archive:

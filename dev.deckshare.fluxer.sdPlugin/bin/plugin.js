@@ -33,6 +33,10 @@ class Deck {
   switchTo(device, profile) {
     this.send({event: "switchToProfile", device, context: this.uuid, payload: profile ? {profile} : {}});
   }
+  profileFor(device) {
+    const type = this.deviceTypes.get(device);
+    return manifest.Profiles.find(p => p.DeviceType === type);
+  }
   grid(device) {
     const grid = new Map();
     for (const [context, tile] of this.tiles)
@@ -47,8 +51,7 @@ class Deck {
       this.send({event: "showAlert", context: e.context});
       return;
     }
-    const type = this.deviceTypes.get(e.device);
-    const profile = manifest.Profiles.find(p => p.DeviceType === type);
+    const profile = this.profileFor(e.device);
     if (!profile) {
       this.send({event: "showAlert", context: e.context});
       return;
@@ -95,7 +98,7 @@ class Deck {
       finish: () => {
         if (session !== this.session) return;
         this.drop();
-        this.render(device, idle);
+        this.renderIdle(device);
         if (goBack) this.switchTo(device);
       }
     });
@@ -106,6 +109,10 @@ class Deck {
   clearPending() {
     clearTimeout(this.pending?.timer);
     this.pending = null;
+  }
+  renderIdle(device) {
+    for (const [slot, context] of this.grid(device))
+      this.image(context, slot === 4 && !this.tiles.get(context).bundled ? art.blank : idle[slot]);
   }
   drop() {
     clearTimeout(this.timeout);
@@ -121,7 +128,13 @@ class Deck {
     this.lastImages.clear();
   }
   async check(context) {
-    const reply = result => this.send({event: "sendToPropertyInspector", context, payload: {result}});
+    const device = this.launchers.get(context);
+    const profile = this.profileFor(device);
+    const model = profile ? (profile.Name.endsWith("-Neo") ? "Stream Deck Neo" : "Stream Deck +") : "";
+    const version = manifest.Version.split(".").slice(0,3).join(".");
+    const reply = result => this.send({event: "sendToPropertyInspector", context,
+      payload: {result, model, version, deviceType: this.deviceTypes.get(device)}});
+    if (!profile) return reply("unsupportedDevice");
     if (this.session || this.pending || this.probe) return reply("busy");
     const bridge = this.probe = this.createBridge();
     try {
@@ -160,7 +173,7 @@ class Deck {
     if (event === "systemDidWakeUp") {
       const current = this.session;
       this.dispose();
-      if (current) this.render(current.device, idle);
+      if (current) this.renderIdle(current.device);
       for (const [key] of this.launchers) this.image(key, art.home());
       return;
     }
@@ -173,7 +186,7 @@ class Deck {
       if (this.tiles.delete(context) && this.session?.device === device) {
         // Profile changed independently. Never take the user back from another page.
         this.drop();
-        this.render(device, idle);
+        this.renderIdle(device);
       }
       return;
     }
@@ -193,8 +206,8 @@ class Deck {
         this.image(context, art.draw({mode: "busy", step: "opening"})[slot]);
         if (this.grid(device).size === 8) return this.start(device, true);
       } else {
-        const model = this.session?.device === device ? this.session.picker.model : {mode: "idle"};
-        this.image(context, art.draw(model)[slot]);
+        if (this.session?.device === device) this.image(context, art.draw(this.session.picker.model)[slot]);
+        else this.renderIdle(device);
       }
       return;
     }

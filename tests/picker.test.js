@@ -191,7 +191,7 @@ test("Cancel interrupts a delayed open and discards late results", async () => {
   assert.deepEqual(results,["cancelled"]);
 });
 
-function deckFixture(type = 8) {
+function deckFixture(type = 9) {
   const messages = [], bridge = new SimulatedFluxer();
   let now=0;
   const deck = new Deck({uuid:"plugin", devices:[{type,id:"dev"}], send:data=>messages.push(data),
@@ -202,7 +202,7 @@ function deckFixture(type = 8) {
   return {deck, bridge, key, launch, messages, advance:()=>{now+=1000;}};
 }
 
-for (const [type,variant] of [[7,"Plus"],[8,"Neo"]]) {
+for (const [type,variant] of [[7,"Plus"],[9,"Neo"]]) {
   test(variant + " loads eight keys, honors first tab, returns to previous profile", async t => {
     const {deck, bridge, key, launch, messages, advance} = deckFixture(type);
     t.after(()=>deck.dispose());
@@ -240,18 +240,47 @@ test("an independent profile change disposes the picker without reverting the ot
   assert.equal(messages.filter(m=>m.event==="switchToProfile").length,1);
 });
 
-test("read-only check and unsupported model cannot open a share", async t => {
-  const {deck, bridge, messages, launch} = deckFixture(2);
+test("the Neo diagnostic and first key press agree about the installed profile", async t => {
+  const {deck, bridge, messages, launch} = deckFixture(9);
   t.after(()=>deck.dispose());
   launch("willAppear");
   await deck.handle({event:"sendToPlugin",context:"open",payload:{task:"check"}});
-  assert.deepEqual(messages.at(-1).payload,{result:"home"});
+  const result = messages.at(-1).payload;
+  assert.equal(result.result,"home");
+  assert.equal(result.deviceType,9);
+  assert.equal(result.model,"Stream Deck Neo");
   assert.deepEqual(bridge.commands,["scan"]);
   assert.ok(bridge.closed);
+  launch("keyDown");
+  assert.equal(messages.at(-1).event,"switchToProfile");
+  assert.equal(messages.at(-1).payload.profile,"profiles/Fluxer-Neo");
+  assert.ok(!messages.some(m=>m.event==="showAlert"));
+});
+
+test("SCUF type 8 cannot report Ready or access a Neo profile", async t => {
+  const {deck, bridge, messages, launch} = deckFixture(8);
+  t.after(()=>deck.dispose());
+  launch("willAppear");
+  await deck.handle({event:"sendToPlugin",context:"open",payload:{task:"check"}});
+  assert.equal(messages.at(-1).payload.result,"unsupportedDevice");
+  assert.equal(bridge.commands.length,0);
   launch("keyDown");
   assert.equal(messages.at(-1).event,"showAlert");
   assert.equal(position({row:0,column:4}), -1);
   assert.equal(position(null), -1);
+});
+
+test("standalone Neo page opens from its own first key without any profile-switch command", async t => {
+  const {deck, bridge, messages, key} = deckFixture(9);
+  t.after(()=>deck.dispose());
+  for (let i=0;i<8;i++) await deck.handle({event:"willAppear",device:"dev",context:"key"+i,action:TILE,
+    payload:{coordinates:{column:i%4,row:Math.floor(i/4)},settings:{bundled:false}}});
+  await key("keyDown",0);
+  assert.equal(deck.session.picker.model.mode,"list");
+  assert.deepEqual(deck.session.picker.model.names,bridge.screens);
+  await key("keyDown",4);
+  assert.equal(deck.session,null);
+  assert.ok(!messages.some(m=>m.event==="switchToProfile"));
 });
 
 test("titles are treated as text even with markup, bidi controls and unpaired surrogates", () => {

@@ -2,7 +2,7 @@
   "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
   "UUID": "dev.deckshare.fluxer",
   "Name": "DeckShare for Fluxer",
-  "Version": "1.0.0.0",
+  "Version": "1.0.1.0",
   "Author": "DeckShare",
   "SupportURL": "https://github.com/Carlshg/Streamdeck-Fluxer-Integration#troubleshooting",
   "Description": "Pick a screen or window in a Fluxer desktop call using eight Stream Deck keys. For Windows with Stream Deck Neo or Stream Deck +.",
@@ -67,10 +67,10 @@
   "Profiles": [
     {
       "Name": "profiles/Fluxer-Neo",
-      "DeviceType": 8,
-      "DontAutoSwitchWhenInstalled": false,
+      "DeviceType": 9,
+      "DontAutoSwitchWhenInstalled": true,
       "Readonly": true,
-      "AutoInstall": false
+      "AutoInstall": true
     },
     {
       "Name": "profiles/Fluxer-Plus",

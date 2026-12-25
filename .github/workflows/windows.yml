@@ -27,6 +27,10 @@ jobs:
           package-manager-cache: false
       - name: Test picker and Windows helper
         run: node --test tests/picker.test.js tests/windows.test.cjs
+      - name: Check hardware IDs against the Elgato SDK
+        run: |
+          npm install --no-save --no-audit --no-fund --no-package-lock @elgato/schemas@0.7.1
+          node --test tests/device-types.test.mjs
       - name: Exercise English and German screen share controls in Electron
         env:
           DECKSHARE_TEST_ELECTRON: "1"

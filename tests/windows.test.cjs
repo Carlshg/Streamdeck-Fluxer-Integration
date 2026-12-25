@@ -84,4 +84,6 @@ for (const host of hosts) test("Windows UI Automation opens tabs and invokes the
   await expect("share","done");
   await until("live");
   assert.match(signals(),/A/);
+  await expect("stop","done");
+  await until("home");
 });

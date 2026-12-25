@@ -51,7 +51,7 @@ def validate(target, schema):
             assert z.testzip() is None
             name, = [name for name in z.namelist() if name.endswith('.sdProfile/manifest.json')]
             config=json.loads(z.read(name))
-            assert config['Device']['Model']=={7:'20GBD9901',8:'20GBJ9901'}[entry['DeviceType']]
+            assert config['Device']['Model']=={7:'20GBD9901',9:'20GBJ9901'}[entry['DeviceType']]
             def page(key):
                 return json.loads(z.read(name.split('/')[0]+'/Profiles/'+config['Pages'][key].upper()+'/manifest.json'))
             assert not page('Default')['Controllers'][0]['Actions']
@@ -59,14 +59,30 @@ def validate(target, schema):
             assert {f"{x},{y}" for x in range(4) for y in range(2)}==set(actions)
             assert all(v['UUID']==tile and v['Plugin']['UUID']==manifest['UUID'] for v in actions.values())
             assert len(set(v['ActionID'] for v in actions.values()))==8
+            if entry['DeviceType'] == 9:
+                assert entry['AutoInstall'] and entry['DontAutoSwitchWhenInstalled']
+                neo_dir = name.split('/')[0]
+            assert all(v['Settings']['bundled'] and v['Plugin']['Version']==manifest['Version'] for v in actions.values())
             profiles[entry['DeviceType']] = (entry['Name'],actions)
-    assert set(profiles)=={7,8}
+    assert set(profiles)=={7,9}
+    with ZipFile(root/'out/DeckShare-Neo.streamDeckProfile') as manual:
+        assert manual.testzip() is None
+        bundle, = [name for name in manual.namelist() if name.endswith('.sdProfile/manifest.json')]
+        directory = bundle.split('/')[0]
+        assert directory != neo_dir
+        config=json.loads(manual.read(bundle))
+        assert config['Device']['Model']=='20GBJ9901'
+        page_id=config['Pages']['Current'].upper()
+        slots=json.loads(manual.read(f'{directory}/Profiles/{page_id}/manifest.json'))['Controllers'][0]['Actions']
+        assert set(slots)==set(profiles[9][1])
+        assert all(v['UUID']==tile and not v['Settings']['bundled'] for v in slots.values())
     print('Passed byte, path, icon and nested profile checks')
     return plugin,profiles
 
 def simulate(plugin,kind,profile):
     name,actions=profile
-    info={'devices':[{'id':'test','type':kind,'size':{'columns':4,'rows':2}}]}
+    info={'application':{'version':'8.0.0.24582','platform':'windows'},
+          'devices':[{'id':'test','type':kind,'size':{'columns':4,'rows':2}}]}
     done=Event()
     errors=[]
     def handler(ws):
@@ -105,7 +121,9 @@ def simulate(plugin,kind,profile):
             send('willAppear','open')
             until('setImage','open','SHARE')
             ws.send(json.dumps({'event':'sendToPlugin','action':launch,'context':'open','payload':{'task':'check'}}))
-            assert until('sendToPropertyInspector')['payload']=={'result':'home'}
+            check=until('sendToPropertyInspector')['payload']
+            assert check['result']=='home' and check['deviceType']==kind
+            assert check['model']==('Stream Deck Neo' if kind==9 else 'Stream Deck +')
             show()
             until('setImage','0,0','Screen 1')
             send('keyDown','2,1')

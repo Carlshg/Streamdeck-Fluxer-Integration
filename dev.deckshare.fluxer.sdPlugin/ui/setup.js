@@ -15,6 +15,7 @@ const messages = {
   helper: "The Windows PowerShell or .NET helper did not start. Check local app restrictions.",
   timeout: "Fluxer did not respond. Bring it to the foreground and try again.",
   busy: "Finish the open picker or wait for the profile to load.",
+  unsupportedDevice: "No picker profile matches this device. Choose the Neo or Stream Deck + in Stream Deck.",
   automation: "Windows could not read the Fluxer controls. Try with the call visible."
 };
 
@@ -39,9 +40,11 @@ window.connectElgatoStreamDeckSocket = function(port, uuid, event, info, rawActi
     first.disabled = test.disabled = true;
   };
   first.onchange = () => send({event:"setSettings", context:uuid, payload:{first:first.value}});
-  const report = result => {
+  const report = (result, details = {}) => {
     clearTimeout(timer);
-    statusLine.textContent = messages[result] || "Show the call in Fluxer and try again.";
+    const model = details.model || ("Device type " + (details.deviceType ?? "unknown"));
+    const prefix = details.version ? "DeckShare " + details.version + " · " + model + " · " : "";
+    statusLine.textContent = prefix + (messages[result] || "Show the call in Fluxer and try again.");
     statusLine.dataset.good = ["home","live","picker"].includes(result) ? "yes" : "no";
     test.disabled = false;
   };
@@ -55,6 +58,6 @@ window.connectElgatoStreamDeckSocket = function(port, uuid, event, info, rawActi
   socket.onmessage = ({data}) => {
     const msg = JSON.parse(data);
     if (msg.event === "didReceiveSettings") show(msg.payload?.settings);
-    if (msg.event === "sendToPropertyInspector") report(msg.payload?.result);
+    if (msg.event === "sendToPropertyInspector") report(msg.payload?.result, msg.payload);
   };
 };

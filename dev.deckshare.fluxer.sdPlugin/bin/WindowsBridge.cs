@@ -47,7 +47,7 @@ namespace DeckShare
         private sealed class View
         {
             internal string Kind = "wait", Tab = "", Marker = "";
-            internal Item Open, Stop, Windows, Screens;
+            internal Item Open, Stop, Manage, MenuStop, Windows, Screens;
             internal List<Item> Rows = new List<Item>();
             internal bool SamePicker(View other)
             {
@@ -63,6 +63,7 @@ namespace DeckShare
 
         private static readonly Condition Controls = new OrCondition(
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem),
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox),
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem),
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.RadioButton));
@@ -124,6 +125,12 @@ namespace DeckShare
                 string name = (e.Cached.Name ?? "").Trim();
                 if (name.Length == 0) continue;
                 ControlType type = e.Cached.ControlType;
+                if (type == ControlType.MenuItem)
+                {
+                    if (!e.Cached.IsOffscreen && e.Cached.IsEnabled && Is(name, "Stop streaming", "Streaming beenden"))
+                        view.MenuStop = ReadItem(e, name, false);
+                    continue;
+                }
                 if (type == ControlType.TabItem || type == ControlType.RadioButton)
                 {
                     if (e.Cached.IsOffscreen) continue;
@@ -148,6 +155,8 @@ namespace DeckShare
                         view.Open = ReadItem(e, name, false);
                     if (Is(name, "End screen share", "Stop sharing", "Stop screen share", "Stop sharing your screen", "Bildschirmfreigabe beenden"))
                         view.Stop = ReadItem(e, name, false);
+                    if (Is(name, "Configure or end screen share", "Bildschirmfreigabe konfigurieren oder beenden"))
+                        view.Manage = ReadItem(e, name, false);
                 }
             }
             if (view.Windows != null && view.Screens != null)
@@ -158,7 +167,7 @@ namespace DeckShare
                 if (view.Windows.Selected != view.Screens.Selected)
                     view.Tab = view.Screens.Selected ? "screens" : "windows";
             }
-            else if (view.Stop != null) view.Kind = "live";
+            else if (view.Stop != null || view.Manage != null) view.Kind = "live";
             else if (view.Open != null) view.Kind = "home";
             else if (nodes.Count == 0) view.Kind = "unreadable";
             return view;
@@ -309,8 +318,23 @@ namespace DeckShare
             }
             if (line == "open" && last.Kind == "home" && now.Kind == "home" && last.Open.Same(now.Open))
                 return Status(Press(now.Open, false) ? "done" : "unsupported");
-            if (line == "stop" && last.Kind == "live" && now.Kind == "live" && last.Stop.Same(now.Stop))
-                return Status(Press(now.Stop, false) ? "done" : "unsupported");
+            if (line == "stop" && last.Kind == "live" && now.Kind == "live")
+            {
+                if (last.Stop != null && last.Stop.Same(now.Stop))
+                    return Status(Press(now.Stop, false) ? "done" : "unsupported");
+                // In the sidebar, the live button opens a menu instead of ending the share.
+                if (last.Manage == null || !last.Manage.Same(now.Manage)) return Status("changed");
+                if (now.MenuStop != null) return Status(Press(now.MenuStop, false) ? "done" : "unsupported");
+                if (!Press(now.Manage, false)) return Status("unsupported");
+                for (int attempt = 0; attempt < 10; attempt++)
+                {
+                    Thread.Sleep(100);
+                    View menu = Scan();
+                    if (menu.Kind == "picker" || menu.Kind == "home") return Status("changed");
+                    if (menu.MenuStop != null) return Status(Press(menu.MenuStop, false) ? "done" : "unsupported");
+                }
+                return Status("unsupported");
+            }
             if (!now.SamePicker(last)) return Status("changed");
 
             if (line == "windows" || line == "screens")
