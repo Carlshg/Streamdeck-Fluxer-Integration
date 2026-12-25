@@ -49,7 +49,7 @@ function connect(spawnChild = spawn) {
     } catch { close(); }
   });
   function send(command) {
-    if (dead || pending || !/^(?:scan|open|screens|windows|focus [0-9]+|share|stop|cancel)$/.test(command))
+    if (dead || pending || !/^(?:scan|open|screens|windows|arm [0-9]+|share|stop|cancel)$/.test(command))
       return Promise.resolve({kind: "helper"});
     return new Promise(resolve => {
       pending = {resolve, timer: setTimeout(() => close("timeout"), 9500)};

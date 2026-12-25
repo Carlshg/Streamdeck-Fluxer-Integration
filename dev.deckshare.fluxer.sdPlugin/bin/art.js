@@ -59,7 +59,7 @@ const errorMessages = {
   offline: ["Open", "Fluxer"], tray: ["Show", "Fluxer"], gone: ["Reopen", "Fluxer"],
   call: ["Join a", "call"], changed: ["Pick", "again"], helper: ["Helper", "error"],
   timeout: ["Timed", "out"], tabs: ["Check", "picker"], ambiguous: ["Check", "Fluxer"],
-  unreadable: ["Focus", "Fluxer"], unsupported: ["Use", "Fluxer"], automation: ["Check", "access"]
+  minimized: ["Restore", "Fluxer"], unreadable: ["Check", "access"], unsupported: ["Use", "Fluxer"], automation: ["Check", "access"]
 };
 
 function glyphWidth(c) {

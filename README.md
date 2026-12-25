@@ -8,13 +8,19 @@ Use a **Stream Deck Neo** or **Stream Deck +** to pick the monitor or window you
 
 ## Install
 
-**Updating a Neo from 1.0.0?** Install version 1.0.1 over the original plugin and accept the profile prompt. The previous version used the wrong [Elgato device type](https://docs.elgato.com/streamdeck/sdk/guides/devices/) for the Neo. It showed a warning triangle before it could request the picker. **Check Fluxer** now shows the plugin version and the detected model.
+**Updating to 1.1.0?** Double-click the new installer, accept the update and keep your existing keys. Background control is automatic. **Check Fluxer** shows the installed version and detected device. If you're upgrading from 1.0.0, accept the Neo profile prompt to get the corrected layout.
 
 1. Use the latest Elgato Stream Deck app on Windows 10 or 11. The plugin uses Stream Deck’s bundled Node.js 24 runtime and requires Stream Deck 7.1 or later.
 2. Double-click the downloaded `.streamDeckPlugin` file and accept the local install. You can inspect the complete source in this repo.
 3. Drag **DeckShare for Fluxer → Share Screen** onto one key in your normal profile. Leave **Picker Key** for the bundled layouts.
-4. Join a call in the Fluxer Windows app. Leave the app window open with the call controls available. Use **Check Fluxer** in the key settings to test detection without starting a share. The check can restore or bring Fluxer forward.
+4. Join a call in the Fluxer Windows app. Leave the app window open with the call controls available. Use **Check Fluxer** in the key settings to test detection without starting a share.
 5. Press your Share Screen key. Accept Stream Deck’s prompt to install the matching picker profile during installation on Neo or on first use on Stream Deck +. If the picker is idle, press the top-left **Share** key.
+
+### While gaming
+
+Leave the Fluxer call window open behind your game. Your game can cover the entire window. Use **Share Screen**, pick **Monitors** or **Windows**, select a source and confirm with the green **Share** key. DeckShare leaves keyboard focus alone when checking, choosing, starting and stopping. Selection highlights the source on the deck. Fluxer may still display its own picker on a second monitor.
+
+For best results, keep Fluxer unminimized and out of the system tray. If Windows hides its controls, DeckShare asks you to restore the window and leaves your game alone. Complete any first-time Stream Deck or screen capture permission prompts before playing.
 
 ### Backup Neo layout
 
@@ -26,12 +32,12 @@ The top row shows up to four sources from Fluxer. The bottom row controls the li
 
 | Key | What it does |
 | --- | --- |
-| Cancel | Leaves the picker. If the plugin opened the Fluxer dialog, it tries to dismiss it while Fluxer has focus. |
+| Cancel | Leaves the picker. If DeckShare opened the dialog, it sends Escape directly to that Fluxer window when the same picker is still available. |
 | Monitors | Shows entire displays. Press again to refresh. |
 | Windows | Shows individual application windows. Press again to refresh. |
 | Next or Refresh | Cycles through pages, or reloads a single page. |
 
-Tap a source on the top row. It turns green, long titles cycle through the key, and the bottom-right key changes to **Share**. Check the selection in Fluxer, especially if window titles look similar. Tap the selected key again to clear it, or press **Share** to confirm. If a target has changed, choose it again. More than one press is intentional, so opening the list cannot broadcast your screen.
+Tap a source on the top row. It turns green, long titles cycle through the key, and the bottom-right key changes to **Share**. Read the full name on the deck before confirming. If two titles look identical, verify them in Fluxer first. Tap the selected key again to clear it, or press **Share** to confirm. If a target has changed, choose it again. Opening the list cannot broadcast your screen.
 
 You can choose which tab appears first in the Stream Deck key settings. Fluxer controls audio, resolution, permission prompts and frame rate. **Check Fluxer** on the deck means the result could not be verified. Look at the call before trying again.
 
@@ -39,8 +45,8 @@ To end a broadcast, press your usual **Share Screen** key and then the red **Sto
 
 ## Troubleshooting
 
-- **Open Fluxer / Show Fluxer / Join a call** — Restore the app from the system tray. Join a voice call, close unrelated dialogs and make sure your channel allows screen sharing. Keep the call controls visible.
-- **Check access / Focus Fluxer / Helper error** — Run both apps as a normal Windows user. The helper uses Windows PowerShell 5.1 and the desktop .NET Framework. If your PC blocks PowerShell or in-memory compilation, use Fluxer’s own picker and leave the security policy in place.
+- **Open Fluxer / Show Fluxer / Restore Fluxer / Join a call** — Open the app from the taskbar or system tray. Join a voice call, close unrelated dialogs and make sure your channel allows screen sharing. Leave the call controls available behind your game.
+- **Check access / Helper error** — Run both apps as a normal Windows user. The helper uses Windows PowerShell 5.1 and the desktop .NET Framework. If your PC blocks PowerShell or in-memory compilation, use Fluxer’s own picker and leave the security policy in place.
 - **Check picker / Pick again** — The current app may use different control names, the selected tab or window may have changed, or Windows accessibility may be unavailable. Retry with Fluxer visible. This version recognizes English and German controls in the desktop app.
 - **No picker profile** — Try the [backup Neo layout](#backup-neo-layout). Alternatively, fill a separate 4 × 2 page with eight **Picker Key** actions. Press the top-left key to open the picker and navigate away manually when done.
 - If a Fluxer dialog remains open after **Cancel**, dismiss it with Escape in Fluxer. The plugin leaves a previously open picker alone.
@@ -66,7 +72,7 @@ python -m pip install websockets==16.0
 python tests/package_test.py
 ```
 
-The Node tests use Node.js 24. Windows-only tests compile the real helper and exercise its UI Automation methods against a local WPF test window. The Windows workflow also runs the test against English and German controls in an Electron 44.10.0 window. To run that variant locally on Windows, install the same Electron version and set `DECKSHARE_TEST_ELECTRON=1` for the Windows test. The fixtures have no media capture functionality. The package test launches the extracted plugin against a local mock Stream Deck host and a simulated Fluxer bridge. A real device and call are still needed to verify the complete experience.
+The Node tests use Node.js 24. Windows-only tests compile the real helper and exercise its UI Automation methods against a local WPF test window. The Windows workflow also exercises English and German controls in Electron 44.10.0 behind a second window. The test watches for any loss of game focus or stray Escape input during the session. To run that variant locally on Windows, install the same Electron version and set `DECKSHARE_TEST_ELECTRON=1` for the Windows test. The fixtures have no media capture functionality. The package test launches the extracted plugin against a local mock Stream Deck host and a simulated Fluxer bridge. A real device and call are still needed to verify the complete experience.
 
 To regenerate artwork, run the visual checks or validate the manifest with Elgato’s CLI, install the development dependencies separately.
 
@@ -79,4 +85,4 @@ python build/profiles.py
 npm exec --yes --package=@elgato/cli@1.10.8 -- streamdeck validate dev.deckshare.fluxer.sdPlugin --no-update-check
 ```
 
-For a manual check, start in a private call with an innocuous window. Confirm that tapping a source only highlights it. Cancel once, then reopen, select that window and confirm **Share**. Check the preview and stop through the deck. Verify a whole monitor separately when it is safe to show its contents.
+For a manual check, join a private call and cover Fluxer with a harmless window such as a blank editor. Keep typing while selecting and cancelling a source on the deck. Verify the editor keeps receiving input. Reopen, select the editor and confirm **Share**. Check the preview and stop through the deck. Verify a whole monitor separately when it is safe to show its contents.

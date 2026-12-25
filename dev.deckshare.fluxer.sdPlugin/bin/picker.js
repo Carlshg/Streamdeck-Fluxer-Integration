@@ -1,7 +1,7 @@
 "use strict";
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-const faults = new Set(["offline", "tray", "gone", "ambiguous", "unsupported", "automation", "helper", "timeout"]);
+const faults = new Set(["offline", "tray", "minimized", "gone", "ambiguous", "unsupported", "automation", "helper", "timeout"]);
 const fault = code => Object.assign(new Error("Picker unavailable"), {code});
 
 // A single bounded session owns the Windows helper, the source list and the confirmation.
@@ -40,9 +40,9 @@ class Picker {
     this.category = category;
     this.show({mode: "busy", step: category});
     await this.request(category, "done");
-    // Never label cards until Fluxer has confirmed which tab is actually selected.
+    // A covered Fluxer window can update slowly. Wait for the requested tab and its cards.
     await this.delay(140);
-    const v = await this.poll(s => s.kind === "picker" && s.tab === category && s.names?.length, 13);
+    const v = await this.poll(s => s.kind === "picker" && s.tab === category && s.names?.length, 26);
     if (v.kind !== "picker") throw fault("changed");
     if (v.tab !== category) throw fault("tabs");
     const names = Array.isArray(v.names) ? v.names.map(n => String(n)) : [];
@@ -53,7 +53,7 @@ class Picker {
     this.bridge?.close();
     this.ownsPicker = false;
     this.bridge = this.connect();
-    let v = await this.poll(s => ["picker", "home", "live"].includes(s.kind), 10);
+    let v = await this.poll(s => ["picker", "home", "live"].includes(s.kind), 16);
     if (v.kind === "live") {
       this.readyAfter = this.clock() + 450;
       this.show({mode: "live"});
@@ -78,7 +78,7 @@ class Picker {
     }
     // A changed target disarms the previous choice before any asynchronous work.
     this.show({...m, selected: -1, pending: index});
-    await this.request("focus " + index, "armed");
+    await this.request("arm " + index, "armed");
     this.readyAfter = this.clock() + 350;
     this.show({...m, selected: index});
   }
@@ -90,7 +90,7 @@ class Picker {
     try {
       // The write is attempted exactly once. An unknown outcome is never retried.
       await this.request(stop ? "stop" : "share", "done");
-      const v = await this.poll(s => s.kind === target, 22);
+      const v = await this.poll(s => s.kind === target, 36);
       confirmed = v.kind === target;
     } catch (e) {
       if (e.code === "changed" || e.code === "unsupported") throw e;

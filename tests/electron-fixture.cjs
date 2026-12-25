@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const log = process.env.DECKSHARE_FIXTURE_LOG;
 if (!log) throw new Error("Launch from the Windows test suite.");
-let windowRef;
+let windowRef, gameRef;
 app.whenReady().then(async () => {
   const view = windowRef = new BrowserWindow({
     width:640, height:420, show:false,
@@ -16,8 +16,23 @@ app.whenReady().then(async () => {
     if (/^[ABCD]$/.test(title)) fs.appendFileSync(log,title+"\n");
   });
   await view.loadFile(path.join(__dirname,"electron-fixture.html"),{query:{language:process.env.DECKSHARE_FIXTURE_LANG}});
-  view.show();
-  view.focus();
-  fs.appendFileSync(log,"ready "+process.pid+" visible="+view.isVisible()+"\n");
+  view.showInactive();
+
+  // Cover the call window and observe even a brief switch away from the simulated game.
+  const game = gameRef = new BrowserWindow({
+    ...view.getBounds(), show:false,
+    webPreferences:{sandbox:true, contextIsolation:true, nodeIntegration:false}
+  });
+  await game.loadURL("data:text/html,<title>Game</title><p>Keep this window active</p>");
+  game.show();
+  game.focus();
+  for (let i=0; i<40 && !game.isFocused(); i++) await new Promise(r=>setTimeout(r,50));
+  const signal = value=>fs.appendFileSync(log,value+"\n");
+  game.on("blur",()=>signal("game-lost-focus"));
+  view.on("focus",()=>signal("call-gained-focus"));
+  game.webContents.on("before-input-event",(_event,input)=>{
+    if (input.key==="Escape") signal("game-received-escape");
+  });
+  signal("ready "+process.pid+" visible="+view.isVisible()+" game="+game.isFocused());
 });
 app.on("window-all-closed",()=>app.quit());

@@ -24,7 +24,7 @@ class SimulatedFluxer {
     if (cmd === "scan") return {kind:this.kind, tab:this.tab, names:this[this.tab].slice()};
     if (cmd === "open") this.kind = "picker";
     if (cmd === "screens" || cmd === "windows") this.tab = cmd;
-    if (cmd.startsWith("focus ")) return {kind:this.focusResult || "armed"};
+    if (cmd.startsWith("arm ")) return {kind:this.armResult || "armed"};
     if (cmd === "share") {
       if (this.shareResult) return {kind:this.shareResult};
       if (!this.uncertain) this.kind = "live";
@@ -62,7 +62,7 @@ test("arming a monitor needs a separate delayed press, no repeat while committin
   const {picker, bridge, advance, results} = fixture();
   await picker.start();
   await picker.press(1);
-  assert.equal(bridge.commands.at(-1),"focus 1");
+  assert.equal(bridge.commands.at(-1),"arm 1");
   await picker.press(7);
   assert.equal(bridge.commands.includes("share"),false);
   advance();
@@ -79,7 +79,7 @@ test("window paging, deselection and refresh do not commit a stale selection", a
   await picker.press(7);
   assert.equal(picker.model.page,1);
   await picker.press(1);
-  assert.equal(bridge.commands.at(-1),"focus 5");
+  assert.equal(bridge.commands.at(-1),"arm 5");
   assert.equal(picker.model.selected,5);
   await picker.press(1);
   assert.equal(picker.model.selected,-1);
@@ -97,14 +97,14 @@ test("a named window past the first four can be shared", async () => {
   const {picker, bridge, advance} = fixture();
   await picker.start();
   for (const key of [6,7,0]) await picker.press(key);
-  assert.equal(bridge.commands.at(-1), "focus 4");
+  assert.equal(bridge.commands.at(-1), "arm 4");
   advance();
   await picker.press(7);
   assert.equal(bridge.kind, "live");
 });
 
-test("changed identity before focus or commit fails closed", async () => {
-  for (const prop of ["focusResult","shareResult"]) {
+test("changed identity before arming or confirmation fails closed", async () => {
+  for (const prop of ["armResult","shareResult"]) {
     const {picker, bridge, advance} = fixture();
     bridge[prop] = "changed";
     await picker.start();
@@ -159,7 +159,7 @@ test("a previously open dialog is left alone on Cancel", async () => {
 });
 
 test("missing app, permissions, helper and idle call show a recoverable error", async () => {
-  for (const kind of ["wait","tray","unreadable","offline","timeout","helper","automation","ambiguous"]) {
+  for (const kind of ["wait","tray","minimized","unreadable","offline","timeout","helper","automation","ambiguous"]) {
     const {picker, bridge} = fixture();
     bridge.kind = kind;
     await picker.start();
@@ -301,6 +301,7 @@ test("bridge protocol uses a fixed executable, tolerates UTF-8 fragments and rej
     assert.match(p,/powershell\.exe$/i);
     assert.ok(!args.some(s=>/ExecutionPolicy|EncodedCommand/i.test(s)));
     assert.equal(options.shell,false);
+    assert.equal(options.windowsHide,true);
     return child;
   });
   const result = bridge.send("scan");
@@ -308,16 +309,21 @@ test("bridge protocol uses a fixed executable, tolerates UTF-8 fragments and rej
   child.stdout.write('{"kind":"picker","na');
   child.stdout.write('mes":["Schön"]}\r\n');
   assert.deepEqual(await result,{kind:"picker",names:["Schön"]});
-  assert.deepEqual(await bridge.send("focus 1\nshare"),{kind:"helper"});
+  assert.deepEqual(await bridge.send("arm 1\nshare"),{kind:"helper"});
   assert.equal(child.stdin.read(),null);
   bridge.close();
   assert.ok(child.killed);
+});
+
+test("the helper uses no window activation, focus, scroll or global input APIs", () => {
+  const source = require("node:fs").readFileSync(require.resolve("../dev.deckshare.fluxer.sdPlugin/bin/WindowsBridge.cs"),"utf8");
+  assert.doesNotMatch(source,/\b(?:SetForegroundWindow|SetActiveWindow|SetFocus|BringWindowToTop|ShowWindow(?:Async)?|ScrollIntoView|SendInput|SendKeys|keybd_event|mouse_event)\b/);
 });
 
 test("on Windows the built-in .NET helper can start and scan", {skip: process.platform !== "win32"}, async () => {
   const bridge = connect();
   try {
     const result = await bridge.send("scan");
-    assert.ok(["home","live","picker","wait","offline","tray","unreadable","ambiguous"].includes(result.kind));
+    assert.ok(["home","live","picker","wait","offline","tray","minimized","unreadable","ambiguous"].includes(result.kind));
   } finally {bridge.close();}
 });

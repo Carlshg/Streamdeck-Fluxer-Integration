@@ -12,7 +12,8 @@ const {connect} = require("../dev.deckshare.fluxer.sdPlugin/bin/bridge.js");
 // Exercise the production UIA methods on controls belonging only to a child process.
 // The production executable filter remains unchanged in the shipped installer.
 const hosts = process.env.DECKSHARE_TEST_ELECTRON ? ["Electron en","Electron de"] : ["WPF"];
-for (const host of hosts) test("Windows UI Automation opens tabs and invokes the selected "+host+" test buttons",
+for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the selected WPF controls" :
+     host+" monitor, window, stop and cancel leave the simulated game focused",
      {skip: process.platform !== "win32", timeout: 60000}, async t => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(),"deckshare-fixture-"));
   const file = path.join(temp,"TestBridge.cs");
@@ -34,7 +35,7 @@ for (const host of hosts) test("Windows UI Automation opens tabs and invokes the
   assert.ok(Number.isInteger(ui.pid) && ui.pid>0);
   for (let i=0;i<120 && !signals().includes("ready") && ui.exitCode===null;i++) await delay(100);
   assert.match(signals(),/ready/,error || "No test window appeared");
-  if (host!=="WPF") assert.match(signals(),new RegExp("ready "+ui.pid+" visible=true"));
+  if (host!=="WPF") assert.match(signals(),new RegExp("ready "+ui.pid+" visible=true game=true"));
   const original=fs.readFileSync(path.join(__dirname,"../dev.deckshare.fluxer.sdPlugin/bin/WindowsBridge.cs"),"utf8");
   const fixtureSource=original.replace(/foreach \(string name in new string\[\] \{ "Fluxer"[\s\S]*?using \(proc\) pids\.Add\(\(uint\)proc\.Id\);/,
                                        "pids.Add((uint)"+ui.pid+");");
@@ -47,8 +48,12 @@ for (const host of hosts) test("Windows UI Automation opens tabs and invokes the
     return worker;
   });
   t.after(()=>bridge.close());
+  function checkFocus(command) {
+    if (host!=="WPF") assert.doesNotMatch(signals(),/lost-focus|gained-focus|received-escape/,command+"\n"+signals());
+  }
   async function expect(command, expected) {
     const reply=await bridge.send(command);
+    checkFocus(command);
     assert.equal(reply.kind,expected,command+" got "+JSON.stringify(reply)+"\n"+compiler+"\n"+error);
     return reply;
   }
@@ -56,6 +61,7 @@ for (const host of hosts) test("Windows UI Automation opens tabs and invokes the
     let v;
     for (let i=0;i<20;i++) {
       v=await bridge.send("scan");
+      checkFocus("scan for "+kind);
       if (v.kind===kind && (!tab || (v.tab===tab && v.names.length===2))) return v;
       if (v.kind==="helper") break;
       await delay(150);
@@ -70,7 +76,7 @@ for (const host of hosts) test("Windows UI Automation opens tabs and invokes the
   await expect("screens","done");
   const screens=await until("picker","screens");
   assert.deepEqual(screens.names,["Monitor 1","Monitor 2"]);
-  await expect("focus 1","armed");
+  await expect("arm 1","armed");
   await expect("share","done");
   await until("live");
   assert.match(signals(),/D/);
@@ -80,10 +86,20 @@ for (const host of hosts) test("Windows UI Automation opens tabs and invokes the
   await until("picker");
   await expect("windows","done");
   await until("picker","windows");
-  await expect("focus 0","armed");
+  await expect("arm 0","armed");
   await expect("share","done");
   await until("live");
   assert.match(signals(),/A/);
   await expect("stop","done");
   await until("home");
+  if (host!=="WPF") {
+    await expect("open","done");
+    await until("picker","windows");
+    await expect("arm 0","armed");
+    await expect("cancel","done");
+    await until("home");
+    await delay(200);
+    checkFocus("cancel");
+    assert.deepEqual(signals().split("\n").filter(s=>/^[ABCD]$/.test(s)),["D","A"]);
+  }
 });

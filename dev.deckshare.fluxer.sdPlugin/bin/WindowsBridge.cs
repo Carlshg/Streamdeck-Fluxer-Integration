@@ -20,18 +20,7 @@ namespace DeckShare
         [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
         [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
         [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
-        [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr hwnd, int how);
-        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
-        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr key, IntPtr data);
-        [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint threadId, ref GuiInfo info);
-        [StructLayout(LayoutKind.Sequential)]
-        private struct GuiInfo
-        {
-            public int size, flags;
-            public IntPtr active, focus, capture, menuOwner, moveSize, caret;
-            public int left, top, right, bottom;
-        }
 
         private sealed class Item
         {
@@ -146,7 +135,7 @@ namespace DeckShare
                     }
                     continue;
                 }
-                // Off-screen cards may be below the scroll area. They can still be focused by UIA.
+                // Cards below the scroll area can be invoked directly by accessibility ID.
                 if (type == ControlType.Button && SourceTitle(name).Length > 0)
                     view.Rows.Add(ReadItem(e, name, false));
                 else if (!e.Cached.IsOffscreen && e.Cached.IsEnabled)
@@ -169,6 +158,7 @@ namespace DeckShare
             }
             else if (view.Stop != null || view.Manage != null) view.Kind = "live";
             else if (view.Open != null) view.Kind = "home";
+            else if (IsIconic(hwnd)) view.Kind = "minimized";
             else if (nodes.Count == 0) view.Kind = "unreadable";
             return view;
         }
@@ -177,16 +167,6 @@ namespace DeckShare
         {
             uint pid;
             return hwnd != IntPtr.Zero && GetWindowThreadProcessId(hwnd, out pid) != 0 && pid == owner;
-        }
-
-        private static void BringForward(IntPtr hwnd)
-        {
-            if (IsIconic(hwnd))
-            {
-                ShowWindowAsync(hwnd, 9); // SW_RESTORE
-                Thread.Sleep(150);
-            }
-            if (GetForegroundWindow() != hwnd) SetForegroundWindow(hwnd);
         }
 
         private static View FindWindow()
@@ -214,10 +194,9 @@ namespace DeckShare
             {
                 try
                 {
-                    if (IsIconic(h)) BringForward(h);
                     View view = ReadView(h);
                     if (view.Kind == "unreadable") continue;
-                    if (view.Kind == "wait") { fallback = view; continue; }
+                    if (view.Kind == "wait" || view.Kind == "minimized") { fallback = view; continue; }
                     uint pid;
                     GetWindowThreadProcessId(h, out pid);
                     if (candidate != null && targetPid != pid) return new View { Kind = "ambiguous" };
@@ -235,7 +214,6 @@ namespace DeckShare
             if (candidate == null) return fallback;
             window = target;
             owner = targetPid;
-            BringForward(window);
             return candidate;
         }
 
@@ -283,24 +261,20 @@ namespace DeckShare
             return match;
         }
 
-        // Send Escape solely to the focused control of this Fluxer window. Never send global input.
+        // Target this exact Fluxer picker even if another application has the keyboard.
+        // Never send Escape through the system input queue or to the foreground window.
         private static void Dismiss(View current)
         {
-            if (!current.SamePicker(last) || GetForegroundWindow() != window || !SameOwner(window)) return;
-            uint pid;
-            uint thread = GetWindowThreadProcessId(window, out pid);
-            GuiInfo info = new GuiInfo();
-            info.size = Marshal.SizeOf(typeof(GuiInfo));
-            if (!GetGUIThreadInfo(thread, ref info) || info.active != window || !SameOwner(info.focus)) return;
-            PostMessage(info.focus, 0x0100, new IntPtr(27), new IntPtr(0x00010001));
-            PostMessage(info.focus, 0x0101, new IntPtr(27), new IntPtr(unchecked((int)0xc0010001)));
+            if (!current.SamePicker(last) || !SameOwner(window)) return;
+            PostMessage(window, 0x0100, new IntPtr(27), new IntPtr(0x00010001));
+            PostMessage(window, 0x0101, new IntPtr(27), new IntPtr(unchecked((int)0xc0010001)));
         }
 
         private static object Status(string kind) { return new { kind = kind }; }
         private static object RunCommand(string line)
         {
             Item previous = armed;
-            armed = null; // Only an immediately preceding, successful focus permits a share.
+            armed = null; // Only an immediately preceding, successful arm permits a share.
             if (line == "scan")
             {
                 last = Scan();
@@ -326,7 +300,7 @@ namespace DeckShare
                 if (last.Manage == null || !last.Manage.Same(now.Manage)) return Status("changed");
                 if (now.MenuStop != null) return Status(Press(now.MenuStop, false) ? "done" : "unsupported");
                 if (!Press(now.Manage, false)) return Status("unsupported");
-                for (int attempt = 0; attempt < 10; attempt++)
+                for (int attempt = 0; attempt < 20; attempt++)
                 {
                     Thread.Sleep(100);
                     View menu = Scan();
@@ -344,21 +318,13 @@ namespace DeckShare
                 return Status(Press(target, true) ? "done" : "unsupported");
             }
             int index;
-            if (line.StartsWith("focus ", StringComparison.Ordinal) &&
-                Int32.TryParse(line.Substring(6), NumberStyles.None, CultureInfo.InvariantCulture, out index) &&
+            if (line.StartsWith("arm ", StringComparison.Ordinal) &&
+                Int32.TryParse(line.Substring(4), NumberStyles.None, CultureInfo.InvariantCulture, out index) &&
                 index >= 0 && index < last.Rows.Count)
             {
                 Item row = Match(now, last.Rows[index]);
                 if (row == null) return Status("changed");
-                object scroll;
-                try
-                {
-                    if (row.Element.TryGetCurrentPattern(ScrollItemPattern.Pattern, out scroll))
-                        ((ScrollItemPattern)scroll).ScrollIntoView();
-                    row.Element.SetFocus();
-                }
-                catch (InvalidOperationException) { }
-                catch (COMException) { }
+                // Selection is local to the deck. Leave the user's input and viewport untouched.
                 armed = row;
                 return Status("armed");
             }
