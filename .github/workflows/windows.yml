@@ -33,3 +33,9 @@ jobs:
           python tests/package_test.py
       - name: Validate with the Stream Deck CLI
         run: npm exec --yes --package=@elgato/cli@1.10.8 -- streamdeck validate dev.deckshare.fluxer.sdPlugin --no-update-check
+      - name: Exercise English and German screen share controls in Electron
+        env:
+          DECKSHARE_TEST_ELECTRON: "1"
+        run: |
+          npm install --no-save --no-audit --no-fund --no-package-lock electron@44.10.0
+          node --test tests/windows.test.cjs

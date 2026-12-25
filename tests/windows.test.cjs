@@ -11,14 +11,20 @@ const {connect} = require("../dev.deckshare.fluxer.sdPlugin/bin/bridge.js");
 
 // Exercise the production UIA methods on controls belonging only to a child process.
 // The production executable filter remains unchanged in the shipped installer.
-test("Windows UI Automation opens tabs and invokes the selected WPF test buttons",
+const hosts = process.env.DECKSHARE_TEST_ELECTRON ? ["Electron en","Electron de"] : ["WPF"];
+for (const host of hosts) test("Windows UI Automation opens tabs and invokes the selected "+host+" test buttons",
      {skip: process.platform !== "win32", timeout: 60000}, async t => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(),"deckshare-fixture-"));
   const file = path.join(temp,"TestBridge.cs");
   const script=fs.readFileSync(path.join(__dirname,"fixture.ps1"),"utf8");
-  const ui = spawn("powershell.exe",["-NoLogo","-NoProfile","-NonInteractive","-STA","-Command",script],
-                   {windowsHide:true,stdio:["ignore","pipe","pipe"]});
+  const logfile=path.join(temp,"fixture.log");
+  const options={windowsHide:true,stdio:["ignore","pipe","pipe"]};
+  const ui = host === "WPF"
+    ? spawn("powershell.exe",["-NoLogo","-NoProfile","-NonInteractive","-STA","-Command",script],options)
+    : spawn(require("electron"),[path.join(__dirname,"electron-fixture.cjs")],
+            {...options,env:{...process.env,DECKSHARE_FIXTURE_LOG:logfile,DECKSHARE_FIXTURE_LANG:host.slice(-2)}});
   let output="", error="", compiler="";
+  const signals=()=>host==="WPF" ? output : (fs.existsSync(logfile) ? fs.readFileSync(logfile,"utf8") : "");
   ui.stdout.on("data", bytes=>{output+=bytes;});
   ui.stderr.on("data", bytes=>{error+=bytes;});
   t.after(()=>{
@@ -26,8 +32,8 @@ test("Windows UI Automation opens tabs and invokes the selected WPF test buttons
     fs.rmSync(temp,{recursive:true,force:true});
   });
   assert.ok(Number.isInteger(ui.pid) && ui.pid>0);
-  for (let i=0;i<120 && !output.includes("ready") && ui.exitCode===null;i++) await delay(100);
-  assert.match(output,/ready/,error || "No WPF window appeared");
+  for (let i=0;i<120 && !signals().includes("ready") && ui.exitCode===null;i++) await delay(100);
+  assert.match(signals(),/ready/,error || "No test window appeared");
   const original=fs.readFileSync(path.join(__dirname,"../dev.deckshare.fluxer.sdPlugin/bin/WindowsBridge.cs"),"utf8");
   const fixtureSource=original.replace(/foreach \(string name in new string\[\] \{ "Fluxer"[\s\S]*?using \(proc\) pids\.Add\(\(uint\)proc\.Id\);/,
                                        "pids.Add((uint)"+ui.pid+");");
@@ -66,7 +72,7 @@ test("Windows UI Automation opens tabs and invokes the selected WPF test buttons
   await expect("focus 1","armed");
   await expect("share","done");
   await until("live");
-  assert.match(output,/D/);
+  assert.match(signals(),/D/);
   await expect("stop","done");
   await until("home");
   await expect("open","done");
@@ -76,5 +82,5 @@ test("Windows UI Automation opens tabs and invokes the selected WPF test buttons
   await expect("focus 0","armed");
   await expect("share","done");
   await until("live");
-  assert.match(output,/A/);
+  assert.match(signals(),/A/);
 });

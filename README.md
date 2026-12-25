@@ -58,7 +58,7 @@ python -m pip install websockets==16.0
 python tests/package_test.py
 ```
 
-The Node tests use Node.js 24. Windows-only tests compile the real helper and exercise its UI Automation methods against a local WPF test window. The fixture has no media capture functionality. The package test launches the extracted plugin against a local mock Stream Deck host and a simulated Fluxer bridge. A real device and call are still needed to verify the complete experience.
+The Node tests use Node.js 24. Windows-only tests compile the real helper and exercise its UI Automation methods against a local WPF test window. The Windows workflow also runs the test against English and German controls in an Electron 44.10.0 window. To run that variant locally on Windows, install the same Electron version and set `DECKSHARE_TEST_ELECTRON=1` for the Windows test. The fixtures have no media capture functionality. The package test launches the extracted plugin against a local mock Stream Deck host and a simulated Fluxer bridge. A real device and call are still needed to verify the complete experience.
 
 To regenerate artwork, run the visual checks or validate the manifest with Elgato’s CLI, install the development dependencies separately.
 

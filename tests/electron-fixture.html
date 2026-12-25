@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'">
+  <title>DeckShare accessibility test</title>
+</head>
+<body>
+  <button id="call" aria-pressed="false"></button>
+  <dialog aria-label="Test picker">
+    <div role="tablist">
+      <button role="tab" id="apps"></button>
+      <button role="tab" id="displays"></button>
+    </div>
+    <div id="grid"></div>
+  </dialog>
+  <script src="electron-controls.js"></script>
+</body>
+</html>
