@@ -1,0 +1,6 @@
+node_modules/
+__pycache__/
+*.log
+tmp/
+elgato.schema.json
+.DS_Store

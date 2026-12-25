@@ -1,0 +1,83 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "UUID": "dev.deckshare.fluxer",
+  "Name": "DeckShare for Fluxer",
+  "Version": "1.0.0.0",
+  "Author": "DeckShare",
+  "SupportURL": "https://github.com/Carlshg/Streamdeck-Fluxer-Integration#troubleshooting",
+  "Description": "Pick a screen or window in a Fluxer desktop call using eight Stream Deck keys. For Windows with Stream Deck Neo or Stream Deck +.",
+  "Icon": "images/plugin",
+  "Category": "DeckShare for Fluxer",
+  "CategoryIcon": "images/category",
+  "CodePath": "bin/plugin.js",
+  "SDKVersion": 2,
+  "Software": {
+    "MinimumVersion": "7.1"
+  },
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "Nodejs": {
+    "Version": "24"
+  },
+  "Actions": [
+    {
+      "UUID": "dev.deckshare.fluxer.open",
+      "Name": "Share Screen",
+      "Tooltip": "Open the eight-key picker, or manage a running share.",
+      "Icon": "images/action",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "SupportedInKeyLogicActions": false,
+      "UserTitleEnabled": false,
+      "States": [
+        {
+          "Image": "images/share",
+          "ShowTitle": false
+        }
+      ],
+      "PropertyInspectorPath": "ui/setup.html"
+    },
+    {
+      "UUID": "dev.deckshare.fluxer.tile",
+      "Name": "Picker Key",
+      "Tooltip": "Used by the eight-key picker. For manual setup, fill a separate 4 × 2 page with this action.",
+      "Icon": "images/grid",
+      "Controllers": [
+        "Keypad"
+      ],
+      "DisableCaching": true,
+      "SupportedInMultiActions": false,
+      "SupportedInKeyLogicActions": false,
+      "UserTitleEnabled": false,
+      "States": [
+        {
+          "Image": "images/idle",
+          "ShowTitle": false
+        }
+      ],
+      "PropertyInspectorPath": "ui/setup.html"
+    }
+  ],
+  "Profiles": [
+    {
+      "Name": "profiles/Fluxer-Neo",
+      "DeviceType": 8,
+      "DontAutoSwitchWhenInstalled": false,
+      "Readonly": true,
+      "AutoInstall": false
+    },
+    {
+      "Name": "profiles/Fluxer-Plus",
+      "DeviceType": 7,
+      "DontAutoSwitchWhenInstalled": false,
+      "Readonly": true,
+      "AutoInstall": false
+    }
+  ]
+}

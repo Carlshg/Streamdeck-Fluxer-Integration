@@ -1,0 +1,80 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const {spawn} = require("node:child_process");
+const {setTimeout: delay} = require("node:timers/promises");
+const {connect} = require("../dev.deckshare.fluxer.sdPlugin/bin/bridge.js");
+
+// Exercise the production UIA methods on controls belonging only to a child process.
+// The production executable filter remains unchanged in the shipped installer.
+test("Windows UI Automation opens tabs and invokes the selected WPF test buttons",
+     {skip: process.platform !== "win32", timeout: 60000}, async t => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(),"deckshare-fixture-"));
+  const file = path.join(temp,"TestBridge.cs");
+  const script=fs.readFileSync(path.join(__dirname,"fixture.ps1"),"utf8");
+  const ui = spawn("powershell.exe",["-NoLogo","-NoProfile","-NonInteractive","-STA","-Command",script],
+                   {windowsHide:true,stdio:["ignore","pipe","pipe"]});
+  let output="", error="", compiler="";
+  ui.stdout.on("data", bytes=>{output+=bytes;});
+  ui.stderr.on("data", bytes=>{error+=bytes;});
+  t.after(()=>{
+    ui.kill();
+    fs.rmSync(temp,{recursive:true,force:true});
+  });
+  assert.ok(Number.isInteger(ui.pid) && ui.pid>0);
+  for (let i=0;i<120 && !output.includes("ready") && ui.exitCode===null;i++) await delay(100);
+  assert.match(output,/ready/,error || "No WPF window appeared");
+  const original=fs.readFileSync(path.join(__dirname,"../dev.deckshare.fluxer.sdPlugin/bin/WindowsBridge.cs"),"utf8");
+  const fixtureSource=original.replace(/foreach \(string name in new string\[\] \{ "Fluxer"[\s\S]*?using \(proc\) pids\.Add\(\(uint\)proc\.Id\);/,
+                                       "pids.Add((uint)"+ui.pid+");");
+  assert.notEqual(fixtureSource,original);
+  fs.writeFileSync(file,fixtureSource);
+  const bridge=connect((executable,args,options)=>{
+    options.env.DECKSHARE_SOURCE=file;
+    const worker=spawn(executable,args,options);
+    worker.stderr.on("data", bytes=>{compiler+=bytes;});
+    return worker;
+  });
+  t.after(()=>bridge.close());
+  async function expect(command, expected) {
+    const reply=await bridge.send(command);
+    assert.equal(reply.kind,expected,command+" got "+JSON.stringify(reply)+"\n"+compiler+"\n"+error);
+    return reply;
+  }
+  async function until(kind,tab) {
+    let v;
+    for (let i=0;i<20;i++) {
+      v=await bridge.send("scan");
+      if (v.kind===kind && (!tab || (v.tab===tab && v.names.length===2))) return v;
+      if (v.kind==="helper") break;
+      await delay(150);
+    }
+    assert.fail("Expected "+kind+" "+(tab || "")+", saw "+JSON.stringify(v)+"\n"+compiler+"\n"+error);
+  }
+  await until("home");
+  await expect("open","done");
+  const apps=await until("picker","windows");
+  assert.deepEqual(apps.names,["Demo editor","Sample slides"]);
+  await expect("share","changed");
+  await expect("screens","done");
+  const screens=await until("picker","screens");
+  assert.deepEqual(screens.names,["Monitor 1","Monitor 2"]);
+  await expect("focus 1","armed");
+  await expect("share","done");
+  await until("live");
+  assert.match(output,/D/);
+  await expect("stop","done");
+  await until("home");
+  await expect("open","done");
+  await until("picker");
+  await expect("windows","done");
+  await until("picker","windows");
+  await expect("focus 0","armed");
+  await expect("share","done");
+  await until("live");
+  assert.match(output,/A/);
+});

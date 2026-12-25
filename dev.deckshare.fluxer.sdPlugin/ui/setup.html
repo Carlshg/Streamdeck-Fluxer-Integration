@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DeckShare for Fluxer</title>
+  <style>
+    :root{color-scheme:dark;font:13px/1.45 "Segoe UI",sans-serif;color:#dfe3eb}
+    *{box-sizing:border-box}
+    body{margin:8px 12px 12px;background:#2d2d2d}
+    main{max-width:510px;margin:auto}
+    .row{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+    p{margin:5px 0 10px}
+    label{color:#c4c6cf}
+    select,button{padding:6px 9px;border:1px solid #535766;background:#42454e;color:#fff;font:inherit;border-radius:5px}
+    button{cursor:pointer;background:#d1c5ff;color:#18132c;font-weight:600;white-space:nowrap;margin-left:auto}
+    button:disabled{opacity:.6}
+    button:focus-visible,select:focus-visible{outline:2px solid #58e2fc}
+    strong{color:#61f1b3}
+    details{border-top:1px solid #494950;padding-top:6px;color:#cdd0d8}
+    summary{cursor:pointer;color:#bbb1ff;font-weight:600}
+    #status{color:#b4bdcb;font-size:12px}
+    #status[data-good=yes]{color:#61f1b3}
+    #status[data-good=no]{color:#ffb4bc}
+    [hidden]{display:none}
+  </style>
+</head>
+<body>
+<main>
+  <section id="main">
+    <div class="row">
+      <label for="first">Show first</label>
+      <select id="first" disabled>
+        <option value="screens">Monitors</option>
+        <option value="windows">Windows</option>
+      </select>
+      <button id="test" type="button" disabled>Check Fluxer</button>
+    </div>
+    <p id="status" aria-live="polite">The check looks for call controls without starting a share.</p>
+    <p>Join a call in the Windows app. Press this key and accept the matching picker profile if prompted. Select a source on the top row, then press the green <strong>Share</strong> key.</p>
+  </section>
+  <section id="tile" hidden>
+    <p>This key belongs to the source picker. Add <b>Share Screen</b> to your regular profile to open it.</p>
+    <p>For manual setup, fill all eight positions of a separate page with <b>Picker Key</b>. Press the upper-left key to start. Navigate back manually after using this page.</p>
+  </section>
+  <details>
+    <summary>Controls and troubleshooting</summary>
+    <p>The bottom row has Cancel, Monitors, Windows and Next or Refresh. Press the active category to refresh. Tap a selected source again to deselect it.</p>
+    <p>Check long names in Fluxer. If a window changes, choose it again. The Share Screen key offers Stop during a live share.</p>
+    <p>Use a Neo or Stream Deck + with the latest Stream Deck software. Keep Fluxer out of the system tray and its call controls visible. English and German control names are recognized.</p>
+    <p>If Windows blocks the helper, keep your security settings in place and use Fluxer’s picker. If the profile prompt was dismissed, wait a minute and try again.</p>
+  </details>
+</main>
+<script src="setup.js"></script>
+</body>
+</html>
