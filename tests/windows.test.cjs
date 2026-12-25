@@ -11,7 +11,7 @@ const {connect} = require("../dev.deckshare.fluxer.sdPlugin/bin/bridge.js");
 
 // Exercise the production UIA methods on controls belonging only to a child process.
 // The production executable filter remains unchanged in the shipped installer.
-const hosts = process.env.DECKSHARE_TEST_ELECTRON ? ["Electron en","Electron de","checked Electron en","partial Electron de"] : ["WPF"];
+const hosts = process.env.DECKSHARE_TEST_ELECTRON ? ["Electron en","game-mode Electron de","checked Electron en","partial Electron de"] : ["WPF"];
 for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the selected WPF controls" :
      host+" monitor, window, stop and cancel leave the simulated game focused",
      {skip: process.platform !== "win32", timeout: 60000}, async t => {
@@ -20,16 +20,25 @@ for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the
   const script=fs.readFileSync(path.join(__dirname,"fixture.ps1"),"utf8");
   const logfile=path.join(temp,"fixture.log");
   const options={windowsHide:true,stdio:["ignore","pipe","pipe"]};
+  function electron(game) {
+    const args = [path.join(__dirname,"electron-fixture.cjs")];
+    if (!game && host.startsWith("game-mode")) args.unshift("--disable-backgrounding-occluded-windows");
+    return spawn(require("electron"),args,{...options,windowsHide:false,env:{
+      ...process.env,DECKSHARE_FIXTURE_LOG:logfile,DECKSHARE_FIXTURE_LANG:host.slice(-2),
+      DECKSHARE_FIXTURE_SETUP:host.split(" ")[0],DECKSHARE_FIXTURE_GAME:game?"1":"0"
+    }});
+  }
+  let game;
   const ui = host === "WPF"
     ? spawn("powershell.exe",["-NoLogo","-NoProfile","-NonInteractive","-STA","-Command",script],options)
-    : spawn(require("electron"),[path.join(__dirname,"electron-fixture.cjs")],
-            {...options,windowsHide:false,env:{...process.env,DECKSHARE_FIXTURE_LOG:logfile,DECKSHARE_FIXTURE_LANG:host.slice(-2),DECKSHARE_FIXTURE_SETUP:host.split(" ")[0]}});
+    : electron(false);
   let output="", error="", compiler="";
   const signals=()=>host==="WPF" ? output : (fs.existsSync(logfile) ? fs.readFileSync(logfile,"utf8") : "");
   ui.stdout.on("data", bytes=>{output+=bytes;});
   ui.stderr.on("data", bytes=>{error+=bytes;});
   t.after(()=>{
     ui.kill();
+    game?.kill();
     fs.rmSync(temp,{recursive:true,force:true});
   });
   assert.ok(Number.isInteger(ui.pid) && ui.pid>0);
@@ -60,10 +69,16 @@ for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the
       }
       assert.equal(state.kind,"home");
     } finally { probe.close(); }
-    fs.writeFileSync(logfile+".checked","");
+  }
+  if (host!=="WPF") {
+    await waitFor("call-open");
+    assert.match(signals(),new RegExp("call-open "+ui.pid+" visible=true"));
+    game=electron(true);
+    game.stderr.on("data", bytes=>{error+=bytes;});
+    assert.notEqual(game.pid,ui.pid);
   }
   await waitFor("ready");
-  if (host!=="WPF") assert.match(signals(),new RegExp("ready "+ui.pid+" visible=true game=true"));
+  if (host!=="WPF") assert.match(signals(),new RegExp("ready "+game.pid+" game=true"));
   const bridge=connect((executable,args,options)=>{
     options.env.DECKSHARE_SOURCE=file;
     const worker=spawn(executable,args,options);
