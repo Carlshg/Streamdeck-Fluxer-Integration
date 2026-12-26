@@ -95,6 +95,147 @@ namespace DeckShare
             return item;
         }
 
+        // Chromium stops refreshing a fully covered window after an ordinary launch.
+        // For one command, request composition without exposing pixels, taking focus,
+        // moving the pointer, or receiving clicks. Only the verified Fluxer HWND is changed.
+        private const int Layered = 0x80000, Transparent = 0x20, Topmost = 8;
+        private const int Transient = NoActivate | Layered | Transparent;
+        private const uint KeepGeometryAndFocus = 0x0001 | 0x0002 | 0x0010 | 0x0200;
+        private static readonly IntPtr Promote = new IntPtr(-1), Demote = new IntPtr(-2), Bottom = new IntPtr(1);
+        [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint relation);
+        [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
+        [DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint key, byte alpha, uint flags);
+        [DllImport("user32.dll")] private static extern bool GetLayeredWindowAttributes(IntPtr hwnd, out uint key, out byte alpha, out uint flags);
+        [DllImport("user32.dll")] private static extern void NotifyWinEvent(uint evt, IntPtr hwnd, int obj, int child);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int capacity);
+        [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, uint attribute, out int value, uint size);
+
+        private sealed class CoveredCall : IDisposable
+        {
+            private readonly IntPtr handle, foreground, predecessor;
+            private readonly uint pid;
+            private readonly Timer timer;
+            private bool changed, raised;
+
+            internal CoveredCall(IntPtr h, uint process)
+            {
+                handle = h;
+                pid = process;
+                foreground = GetForegroundWindow();
+                predecessor = GetWindow(h, 3); // GW_HWNDPREV
+                timer = new Timer(delegate(object state) { Dispose(); }, null, Timeout.Infinite, Timeout.Infinite);
+            }
+
+            private bool SameWindow()
+            {
+                uint current;
+                return GetWindowThreadProcessId(handle, out current) != 0 && current == pid;
+            }
+
+            private bool Invisible()
+            {
+                uint key, flags;
+                byte alpha;
+                return (ReadStyle(handle, ExStyle) & Transient) == Transient &&
+                    GetLayeredWindowAttributes(handle, out key, out alpha, out flags) &&
+                    (flags & 2) != 0 && alpha == 0;
+            }
+
+            private bool Reorder(IntPtr after)
+            {
+                return SetWindowPos(handle, after, 0, 0, 0, 0, KeepGeometryAndFocus);
+            }
+
+            internal bool Prepare()
+            {
+                int cloaked;
+                StringBuilder name = new StringBuilder(128);
+                if (foreground == IntPtr.Zero || handle == foreground || predecessor == IntPtr.Zero ||
+                    !SameWindow() || !IsWindowVisible(handle) || IsIconic(handle) ||
+                    GetWindow(handle, 4) != IntPtr.Zero || // GW_OWNER
+                    GetClassName(handle, name, name.Capacity) == 0 ||
+                    !name.ToString().StartsWith("Chrome_WidgetWin_", StringComparison.Ordinal) ||
+                    DwmGetWindowAttribute(handle, 14, out cloaked, 4) != 0 || cloaked != 0) return false;
+
+                lock (this)
+                {
+                    int style = ReadStyle(handle, ExStyle);
+                    // Preserve existing overlays and custom transparency.
+                    if ((style & (Transient | Topmost)) != 0 || GetForegroundWindow() != foreground) return false;
+                    timer.Change(2400, Timeout.Infinite);
+                    changed = true;
+                    WriteStyle(handle, ExStyle, style | Transient);
+                    if (!SetLayeredWindowAttributes(handle, 0, 0, 2) || !Invisible() || !SameWindow()) return false;
+                    raised = Reorder(Promote);
+                    if (!raised) return false;
+                    NotifyWinEvent(0x800A, handle, 0, 0); // EVENT_OBJECT_STATECHANGE
+                }
+                Thread.Sleep(210);
+                return Ready(handle);
+            }
+
+            internal bool Ready(IntPtr h)
+            {
+                lock (this)
+                {
+                    return h == handle && changed && raised && SameWindow() && GetForegroundWindow() == foreground &&
+                        (ReadStyle(h, ExStyle) & Topmost) != 0 && Invisible() && !IsIconic(h) && IsWindowVisible(h);
+                }
+            }
+
+            internal bool AllowAction(IntPtr h)
+            {
+                lock (this)
+                {
+                    if (!Ready(h)) return false;
+                    timer.Change(2400, Timeout.Infinite);
+                    return true;
+                }
+            }
+
+            public void Dispose()
+            {
+                lock (this)
+                {
+                    timer.Dispose();
+                    if (!changed) return;
+                    changed = false;
+                    if (!SameWindow()) return;
+                    // Put Fluxer back behind the game before restoring its opacity and input.
+                    if (raised)
+                    {
+                        Reorder(Demote);
+                        if (predecessor == IntPtr.Zero || (ReadStyle(predecessor, ExStyle) & Topmost) != 0 ||
+                            !Reorder(predecessor) || (ReadStyle(handle, ExStyle) & Topmost) != 0)
+                            Reorder(Bottom);
+                    }
+                    if (!SameWindow()) return;
+                    WriteStyle(handle, ExStyle, ReadStyle(handle, ExStyle) & ~Transient);
+                    if ((ReadStyle(handle, ExStyle) & Layered) != 0)
+                        SetLayeredWindowAttributes(handle, 0, 255, 2);
+                    NotifyWinEvent(0x800A, handle, 0, 0);
+                }
+            }
+        }
+
+        private static CoveredCall covered;
+
+        private static void RestoreCall()
+        {
+            if (covered != null) covered.Dispose();
+            covered = null;
+        }
+
+        private static bool PrepareCall(IntPtr h, uint pid)
+        {
+            if (covered != null) return covered.Ready(h);
+            if (CanStayInBackground(h)) return true;
+            covered = new CoveredCall(h, pid);
+            if (covered.Prepare()) return true;
+            RestoreCall();
+            return false;
+        }
+
         private const string GamingFlag = "--disable-backgrounding-occluded-windows";
         private static readonly Dictionary<uint, bool> gamingProcesses = new Dictionary<uint, bool>();
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr h, out Bounds bounds);
@@ -141,10 +282,10 @@ namespace DeckShare
             return allowed;
         }
 
-        private static View ReadView(IntPtr hwnd)
+        private static View ReadView(IntPtr hwnd, uint pid)
         {
             if (IsIconic(hwnd)) return new View { Kind = "minimized" };
-            if (!CanStayInBackground(hwnd)) return new View { Kind = "setup" };
+            if (!PrepareCall(hwnd, pid)) return new View { Kind = "setup" };
             View view = ReadControls(hwnd);
             if (view.Kind != "wait" && view.Kind != "unreadable") return view;
 
@@ -319,11 +460,11 @@ namespace DeckShare
             {
                 try
                 {
-                    View view = ReadView(h);
+                    uint pid;
+                    if (GetWindowThreadProcessId(h, out pid) == 0 || !pids.Contains(pid)) continue;
+                    View view = ReadView(h, pid);
                     if (view.Kind == "unreadable") continue;
                     if (view.Kind == "wait" || view.Kind == "minimized" || view.Kind == "setup") { fallback = view; continue; }
-                    uint pid;
-                    GetWindowThreadProcessId(h, out pid);
                     if (candidate != null && targetPid != pid) return new View { Kind = "ambiguous" };
                     if (candidate == null || view.Kind == "picker")
                     {
@@ -335,6 +476,7 @@ namespace DeckShare
                 catch (ElementNotAvailableException) { }
                 catch (InvalidOperationException) { }
                 catch (COMException) { }
+                finally { RestoreCall(); }
             }
             if (candidate == null) return fallback;
             window = target;
@@ -346,7 +488,7 @@ namespace DeckShare
         {
             if (window == IntPtr.Zero) return FindWindow();
             if (!SameOwner(window) || !IsWindowVisible(window)) return new View { Kind = "gone" };
-            return ReadView(window);
+            return ReadView(window, owner);
         }
 
         // The managed UIA client implicitly focuses controls before invoking them.
@@ -484,7 +626,7 @@ namespace DeckShare
 
         private static bool Press(Item item, bool tab)
         {
-            if (!SameOwner(window) || IsIconic(window) || !CanStayInBackground(window)) return false;
+            if (!SameOwner(window) || IsIconic(window) || !PrepareCall(window, owner)) return false;
             using (new BackgroundPress(window))
             {
                 bool sent = PressControl(item, tab);
@@ -497,7 +639,7 @@ namespace DeckShare
         {
             if (!item.Enabled || !item.Element.Current.IsEnabled) return false;
             IElement target = Target(item);
-            if (target == null) return false;
+            if (target == null || (covered != null && !covered.AllowAction(window))) return false;
             object p;
             if (item.Element.TryGetCurrentPattern(InvokePattern.Pattern, out p))
                 ((IInvoke)target.Pattern(InvokePattern.Pattern.Id)).Invoke();
@@ -533,6 +675,12 @@ namespace DeckShare
 
         private static object Status(string kind) { return new { kind = kind }; }
         private static object RunCommand(string line)
+        {
+            try { return ExecuteCommand(line); }
+            finally { RestoreCall(); }
+        }
+
+        private static object ExecuteCommand(string line)
         {
             Item previous = armed;
             armed = null; // Only an immediately preceding, successful arm permits a share.

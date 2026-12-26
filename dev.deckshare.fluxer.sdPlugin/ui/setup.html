@@ -37,12 +37,15 @@
       <button id="test" type="button" disabled>Check Fluxer</button>
     </div>
     <p id="status" aria-live="polite">The check looks for call controls without starting a share.</p>
-    <div class="row">
-      <label for="shortcut">Fullscreen games</label>
-      <button id="shortcut" type="button" disabled>Create gaming shortcut</button>
-    </div>
-    <p>With Fluxer running, create the desktop shortcut once. Quit Fluxer from the system tray and launch it with <b>Fluxer (DeckShare)</b> before playing. This keeps covered call controls available.</p>
-    <p>Leave Fluxer open behind your game with the call controls available. Press this key, select a source on the top row, then press the green <strong>Share</strong> key.</p>
+    <p>Launch Fluxer normally from the taskbar or a Stream Deck Open key. Leave its call window open behind your game. Pick a source on the top row, then press <strong>Share</strong>.</p>
+    <details>
+      <summary>Optional gaming shortcut</summary>
+      <p>If the deck shows <b>Gaming shortcut</b>, open Fluxer and use this fallback. It also avoids temporary changes to how Windows displays a fully covered Fluxer window.</p>
+      <div class="row">
+        <button id="shortcut" type="button" disabled>Create gaming shortcut</button>
+      </div>
+      <p>Quit Fluxer from the system tray and launch <b>Fluxer (DeckShare)</b> from your desktop.</p>
+    </details>
   </section>
   <section id="tile" hidden>
     <p>This key belongs to the source picker. Add <b>Share Screen</b> to your regular profile to open it.</p>

@@ -16,7 +16,7 @@ app.whenReady().then(async () => {
   });
   view.webContents.session.setPermissionRequestHandler((_contents, _permission, callback)=>callback(false));
   if (game) {
-    await view.loadURL("data:text/html,<title>Game</title><p>Keep this window active</p>");
+    await view.loadURL("data:text/html,<style>body{background:rgb(40,70,100)}</style><title>Game</title><p>Keep this window active</p>");
     if (process.env.DECKSHARE_FIXTURE_SETUP==="fullscreen") view.setFullScreen(true);
     view.show();
     view.focus();
@@ -41,6 +41,8 @@ app.whenReady().then(async () => {
   view.once("blur",()=>{
     setTimeout(async ()=>signal("page "+await view.webContents.executeJavaScript("document.visibilityState")),650);
   });
-  signal("call-open "+process.pid+" visible="+view.isVisible());
+  if (process.env.DECKSHARE_FIXTURE_SETUP==="minimized") view.minimize();
+  if (process.env.DECKSHARE_FIXTURE_SETUP==="layered") view.setOpacity(0.9);
+  signal("call-open "+process.pid+" visible="+(view.isVisible() || view.isMinimized()));
 });
 app.on("window-all-closed",()=>app.quit());

@@ -41,9 +41,9 @@ test("property inspector registers, saves category, and sends a read-only check"
   assert.deepEqual(messages.map(x=>x.event),["registerPropertyInspector","setSettings","sendToPlugin"]);
   assert.deepEqual(messages[1].payload,{first:"screens"});
   assert.deepEqual(messages[2].payload,{task:"check"});
-  socket.onmessage({data:JSON.stringify({event:"sendToPropertyInspector",payload:{result:"home",model:"Stream Deck Neo",version:"1.1.1"}})});
+  socket.onmessage({data:JSON.stringify({event:"sendToPropertyInspector",payload:{result:"home",model:"Stream Deck Neo",version:"1.2.0"}})});
   assert.match(e.status.textContent,/Ready/);
-  assert.match(e.status.textContent,/1\.1\.1.*Stream Deck Neo/);
+  assert.match(e.status.textContent,/1\.2\.0.*Stream Deck Neo/);
   assert.equal(e.test.disabled,false);
   socket.onmessage({data:JSON.stringify({event:"sendToPropertyInspector",payload:{result:"minimized"}})});
   assert.match(e.status.textContent,/behind your game/);

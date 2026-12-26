@@ -5,7 +5,7 @@ const test = document.getElementById("test");
 const shortcut = document.getElementById("shortcut");
 const statusLine = document.getElementById("status");
 const messages = {
-  setup: "Start Fluxer using the gaming shortcut or leave part of the call window visible.",
+  setup: "Windows could not refresh the covered call. Use the optional gaming shortcut or keep Fluxer visible on a second screen.",
   shortcutCreated: "Created Fluxer (DeckShare) on your desktop. Quit Fluxer completely, then open that shortcut.",
   shortcutExists: "Fluxer (DeckShare) already exists on your desktop. Quit Fluxer completely, then launch it from that shortcut.",
   shortcutError: "Windows could not create the shortcut. See the manual setup in the plugin README.",

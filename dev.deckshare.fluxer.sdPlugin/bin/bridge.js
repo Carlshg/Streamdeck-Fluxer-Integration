@@ -36,10 +36,12 @@ function connect(spawnChild = spawn) {
     reader.close();
     if (!child.stdin.destroyed) child.stdin.end();
     const stop = () => { if (child.exitCode === null && !child.killed) child.kill(); };
-    // A background press has a short-lived Windows style to restore in its finally block.
-    // EOF exits the worker normally. Only force termination after its cleanup watchdog.
-    if (inFlight) setTimeout(stop, 3000).unref();
-    else stop();
+    // EOF lets an in-flight command restore window styles in its finally block.
+    // A fixed kill timer could fire during that cleanup on a slow PC.
+    if (inFlight) {
+      child.stdout.resume();
+      child.unref?.();
+    } else stop();
   }
   child.once("error", () => close());
   child.once("close", () => close());
