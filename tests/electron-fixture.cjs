@@ -32,7 +32,9 @@ app.whenReady().then(async () => {
     if (/^[ABCD]$/.test(title)) signal(title);
   });
   await view.loadFile(path.join(__dirname,"electron-fixture.html"),{query:{language:process.env.DECKSHARE_FIXTURE_LANG}});
-  view.webContents.on("console-message",(_event, details)=>{if (/^page (hidden|visible)$/.test(details.message)) signal(details.message);});
+  view.webContents.on("console-message",details=>{
+    if (/^page (hidden|visible)$/.test(details.message)) signal(details.message);
+  });
   view.hookWindowMessage(0x0006, w=>{ if (w.readUInt16LE(0)!==0 && fs.existsSync(log)) signal("call-activated"); });
   view.show();
   view.focus();

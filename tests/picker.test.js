@@ -328,6 +328,20 @@ test("bridge protocol uses a fixed executable, tolerates UTF-8 fragments and rej
   assert.ok(child.killed);
 });
 
+test("closing mid-command signals EOF so the helper can restore window state", async () => {
+  const child = Object.assign(new EventEmitter(), {
+    stdin:new PassThrough(), stdout:new PassThrough(), stderr:new PassThrough(),
+    exitCode:null, kill(){this.killed=true;}, unref(){this.detached=true;}
+  });
+  const bridge = connect(()=>child);
+  const pending = bridge.send("scan");
+  bridge.close();
+  assert.deepEqual(await pending,{kind:"helper"});
+  assert.equal(child.stdin.writableEnded,true);
+  assert.ok(child.detached);
+  assert.ok(!child.killed);
+});
+
 test("the helper uses no window activation, focus, scroll or global input APIs", () => {
   const source = require("node:fs").readFileSync(require.resolve("../dev.deckshare.fluxer.sdPlugin/bin/WindowsBridge.cs"),"utf8");
   assert.doesNotMatch(source,/\b(?:SetForegroundWindow|SetActiveWindow|SetFocus|BringWindowToTop|ShowWindow(?:Async)?|ScrollIntoView|SendInput|SendKeys|keybd_event|mouse_event)\b/);

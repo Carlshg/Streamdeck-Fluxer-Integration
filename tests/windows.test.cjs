@@ -197,8 +197,7 @@ for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the
     await delay(200);
     checkFocus("cancel");
     if (/^(checked|covered|fullscreen)/.test(host)) {
-      assert.match(signals(),/page hidden/);
-      assert.match(signals(),/page visible/);
+      assert.match(signals(),/page hidden[\s\S]+page visible/);
     }
     assert.deepEqual(signals().split("\n").filter(s=>/^[ABCD]$/.test(s)),["D","A"]);
   }
