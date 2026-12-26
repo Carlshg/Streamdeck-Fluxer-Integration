@@ -11,7 +11,7 @@ const {connect} = require("../dev.deckshare.fluxer.sdPlugin/bin/bridge.js");
 
 // Exercise the production UIA methods on controls belonging only to a child process.
 // The production executable filter remains unchanged in the shipped installer.
-const hosts = process.env.DECKSHARE_TEST_ELECTRON ? ["game-mode Electron en","game-mode legacy en","game-mode message de","partial message en","checked message de","game-mode dialog de"] : ["WPF"];
+const hosts = process.env.DECKSHARE_TEST_ELECTRON ? ["game-mode passive en","game-mode shield de","partial shield en","checked shield de","game-mode passive message de","game-mode shield message en"] : ["WPF"];
 for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the selected WPF controls" :
      host+" monitor, window, stop and cancel leave the simulated game focused",
      {skip: process.platform !== "win32", timeout: 60000}, async t => {
@@ -71,6 +71,21 @@ for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the
       'IntPtr data = new IntPtr((pt.y<<16)|pt.x);',
       'PostMessage(window,0x201,new IntPtr(1),data);',
       'PostMessage(window,0x202,IntPtr.Zero,data);'
+    ].join("\n"));
+  }
+  if (host!=="WPF") {
+    const guard = host.includes("shield");
+    fixtureSource=fixtureSource.replace("private static bool Press(Item item, bool tab)", [
+      '[DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr w,int key);',
+      '[DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr w,int key,int style);',
+      '[DllImport("user32.dll")] private static extern bool EnableWindow(IntPtr w,bool on);',
+      'private static bool Press(Item item, bool tab) {',
+      'if (!SameOwner(window)) return false;',
+      'int ex=GetWindowLong(window,-20);',
+      guard?'EnableWindow(window,false);':'SetWindowLong(window,-20,ex|0x08000000);',
+      'try { bool result=DoPress(item,tab); Thread.Sleep(260); return result; }',
+      'finally { if (SameOwner(window)) '+(guard?'EnableWindow(window,true);':'SetWindowLong(window,-20,ex);')+' } }',
+      'private static bool DoPress(Item item, bool tab)'
     ].join("\n"));
   }
   // Record only synthetic controls from this fixture when diagnosing a Windows test failure.
