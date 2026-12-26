@@ -17,6 +17,7 @@ app.whenReady().then(async () => {
   view.webContents.session.setPermissionRequestHandler((_contents, _permission, callback)=>callback(false));
   if (game) {
     await view.loadURL("data:text/html,<title>Game</title><p>Keep this window active</p>");
+    if (process.env.DECKSHARE_FIXTURE_SETUP==="fullscreen") view.setFullScreen(true);
     view.show();
     view.focus();
     for (let i=0; i<40 && !view.isFocused(); i++) await new Promise(r=>setTimeout(r,50));

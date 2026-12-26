@@ -11,7 +11,7 @@ const {connect} = require("../dev.deckshare.fluxer.sdPlugin/bin/bridge.js");
 
 // Exercise the production UIA methods on controls belonging only to a child process.
 // The production executable filter remains unchanged in the shipped installer.
-const hosts = process.env.DECKSHARE_TEST_ELECTRON ? ["game-mode en","game-mode de","checked en","partial de","covered en"] : ["WPF"];
+const hosts = process.env.DECKSHARE_TEST_ELECTRON ? ["game-mode en","game-mode de","checked en","partial de","covered en","ordinary en","ordinary de","fullscreen en"] : ["WPF"];
 for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the selected WPF controls" :
      /^(checked|covered)/.test(host) ? host+" fully covered ordinary launch requests setup and leaves the game focused" :
      host+" monitor, window, stop and cancel leave the simulated game focused",
@@ -57,6 +57,46 @@ for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the
       'Path.GetDirectoryName(Environment.GetEnvironmentVariable("DECKSHARE_SOURCE"))');
   assert.ok(!fixtureSource.includes("SpecialFolder.Desktop"));
   fixtureSource=fixtureSource.replace("catch (Exception) { output.WriteLine", "catch (Exception ex) { Console.Error.WriteLine(ex); output.WriteLine");
+  // Probe whether Electron will update a fully covered call window when it is composited
+  // transparently for the duration of a command. Restricted to the local test child.
+  if (/^(ordinary|fullscreen)/.test(host)) {
+    const probe = [
+      '[DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(IntPtr w,uint k,byte a,uint f);',
+      '[DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr w,IntPtr after,int x,int y,int width,int height,uint flags);',
+      '[DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr w,uint cmd);',
+      'private static IntPtr probeWindow, previousZ;',
+      'private static int originalStyle;',
+      'private static bool TryCover(IntPtr w) {',
+      '    uint id;',
+      '    if (GetWindowThreadProcessId(w,out id)==0 || id!='+ui.pid+' || IsIconic(w)) return false;',
+      '    if (probeWindow==w) return true;',
+      '    if (probeWindow!=IntPtr.Zero) return false;',
+      '    originalStyle=ReadStyle(w,ExStyle);',
+      '    if ((originalStyle & 0x80008)!=0) return false;',
+      '    previousZ=GetWindow(w,3); probeWindow=w;',
+      '    WriteStyle(w,ExStyle,originalStyle | NoActivate | 0x80020);',
+      '    if (!SetLayeredWindowAttributes(w,0,0,2)) return false;',
+      '    if (!SetWindowPos(w,IntPtr.Zero,0,0,0,0,0x213)) return false;',
+      '    Thread.Sleep(210);',
+      '    return true;',
+      '}',
+      'private static object RunCommand(string line) {',
+      '    try { return TryCommand(line); } finally {',
+      '        uint id;',
+      '        if (probeWindow!=IntPtr.Zero && GetWindowThreadProcessId(probeWindow,out id)!=0 && id=='+ui.pid+') {',
+      '            SetWindowPos(probeWindow,previousZ,0,0,0,0,0x213);',
+      '            WriteStyle(probeWindow,ExStyle,originalStyle);',
+      '        }',
+      '        probeWindow=IntPtr.Zero;',
+      '    }',
+      '}',
+      'private static object TryCommand(string line)'
+    ].join("\n");
+    fixtureSource=fixtureSource.replace("private static object RunCommand(string line)",probe)
+      .replace("return allowed;\\n        }".replace("\\n","\n"),"return allowed || TryCover(hwnd);\n        }")
+      .replace("out allowed)) return allowed;", "out allowed)) return allowed || TryCover(hwnd);");
+    assert.ok(fixtureSource.includes("TryCover(hwnd)"));
+  }
   fs.writeFileSync(file,fixtureSource);
   if (host.startsWith("checked")) {
     await waitFor("call-open");
