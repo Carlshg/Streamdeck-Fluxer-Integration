@@ -1,7 +1,19 @@
 "use strict";
 
 const byId=id=>document.getElementById(id);
-const dialog=document.querySelector("dialog");
+let dialog=document.querySelector("dialog");
+if (new URLSearchParams(location.search).get("modal")==="div") {
+  const panel=document.createElement("div");
+  panel.setAttribute("role","dialog");
+  panel.setAttribute("aria-modal","true");
+  panel.hidden=true;
+  panel.append(...dialog.childNodes);
+  dialog.replaceWith(panel);
+  panel.close=()=>{panel.hidden=true;call.inert=false;};
+  panel.showModal=()=>{panel.hidden=false;call.inert=true;byId("apps").focus();};
+  window.addEventListener("keydown",event=>{if(event.key==="Escape") panel.close();});
+  dialog=panel;
+}
 const call=byId("call");
 const german=new URLSearchParams(location.search).get("language")==="de";
 const words=german

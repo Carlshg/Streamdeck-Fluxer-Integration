@@ -11,7 +11,7 @@ const {connect} = require("../dev.deckshare.fluxer.sdPlugin/bin/bridge.js");
 
 // Exercise the production UIA methods on controls belonging only to a child process.
 // The production executable filter remains unchanged in the shipped installer.
-const hosts = process.env.DECKSHARE_TEST_ELECTRON ? ["Electron en","game-mode Electron de","checked Electron en","partial Electron de"] : ["WPF"];
+const hosts = process.env.DECKSHARE_TEST_ELECTRON ? ["game-mode Electron en","game-mode legacy en","game-mode message de","partial message en","checked message de","game-mode dialog de"] : ["WPF"];
 for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the selected WPF controls" :
      host+" monitor, window, stop and cancel leave the simulated game focused",
      {skip: process.platform !== "win32", timeout: 60000}, async t => {
@@ -25,7 +25,7 @@ for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the
     if (!game && host.startsWith("game-mode")) args.unshift("--disable-backgrounding-occluded-windows");
     return spawn(require("electron"),args,{...options,windowsHide:false,env:{
       ...process.env,DECKSHARE_FIXTURE_LOG:logfile,DECKSHARE_FIXTURE_LANG:host.slice(-2),
-      DECKSHARE_FIXTURE_SETUP:host.split(" ")[0],DECKSHARE_FIXTURE_GAME:game?"1":"0"
+      DECKSHARE_FIXTURE_SETUP:host.split(" ")[0],DECKSHARE_FIXTURE_MODAL:host.includes("dialog")?"native":"div",DECKSHARE_FIXTURE_GAME:game?"1":"0"
     }});
   }
   let game;
@@ -47,9 +47,32 @@ for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the
     assert.ok(signals().includes(message),error || "Missing test window state "+message);
   }
   const original=fs.readFileSync(path.join(__dirname,"../dev.deckshare.fluxer.sdPlugin/bin/WindowsBridge.cs"),"utf8");
-  const fixtureSource=original.replace(/foreach \(string name in new string\[\] \{ "Fluxer"[\s\S]*?using \(proc\) pids\.Add\(\(uint\)proc\.Id\);/,
+  let fixtureSource=original.replace(/foreach \(string name in new string\[\] \{ "Fluxer"[\s\S]*?using \(proc\) pids\.Add\(\(uint\)proc\.Id\);/,
                                        "pids.Add((uint)"+ui.pid+");");
   assert.notEqual(fixtureSource,original);
+  // Compare provider behavior on synthetic windows only. No desktop or global input.
+  if (host.includes("legacy")) {
+    fixtureSource=fixtureSource.replace("private static IClient client;", [
+      '[ComImport, Guid("828055ad-355b-4435-86d5-3b51c14a9b1b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]',
+      'private interface ILegacy { void Slot03(); void DoDefaultAction(); }',
+      'private static IClient client;'
+    ].join("\n")).replace(/object p;\s+if \(item\.Element\.TryGetCurrentPattern[\s\S]*?else return false;/,
+      '((ILegacy)target.Pattern(10018)).DoDefaultAction();');
+  } else if (host.includes("message")) {
+    fixtureSource=fixtureSource.replace("private static IClient client;", [
+      '[StructLayout(LayoutKind.Sequential)] private struct Pt { public int x,y; }',
+      '[DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr w, ref Pt p);',
+      'private static IClient client;'
+    ].join("\n")).replace(/object p;\s+if \(item\.Element\.TryGetCurrentPattern[\s\S]*?else return false;/, [
+      'System.Windows.Rect rect = item.Element.Current.BoundingRectangle;',
+      'if (!SameOwner(window) || rect.IsEmpty || item.Element.Current.IsOffscreen) return false;',
+      'Pt pt = new Pt{x=(int)(rect.Left+rect.Width/2),y=(int)(rect.Top+rect.Height/2)};',
+      'if (!ScreenToClient(window,ref pt) || pt.x<0 || pt.y<0) return false;',
+      'IntPtr data = new IntPtr((pt.y<<16)|pt.x);',
+      'PostMessage(window,0x201,new IntPtr(1),data);',
+      'PostMessage(window,0x202,IntPtr.Zero,data);'
+    ].join("\n"));
+  }
   // Record only synthetic controls from this fixture when diagnosing a Windows test failure.
   const marker = "ControlType type = e.Cached.ControlType;";
   fs.writeFileSync(file,fixtureSource.replace("catch (Exception) {", "catch (Exception ex) { Console.Error.WriteLine(ex.ToString());").replace(marker, marker +
