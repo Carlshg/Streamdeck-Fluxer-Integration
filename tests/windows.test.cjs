@@ -11,8 +11,9 @@ const {connect} = require("../dev.deckshare.fluxer.sdPlugin/bin/bridge.js");
 
 // Exercise the production UIA methods on controls belonging only to a child process.
 // The production executable filter remains unchanged in the shipped installer.
-const hosts = process.env.DECKSHARE_TEST_ELECTRON ? ["game-mode passive en","game-mode passive de","checked passive en","partial passive de","game-mode passive repeat en"] : ["WPF"];
+const hosts = process.env.DECKSHARE_TEST_ELECTRON ? ["game-mode en","game-mode de","checked en","partial de","covered en"] : ["WPF"];
 for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the selected WPF controls" :
+     /^(checked|covered)/.test(host) ? host+" fully covered ordinary launch requests setup and leaves the game focused" :
      host+" monitor, window, stop and cancel leave the simulated game focused",
      {skip: process.platform !== "win32", timeout: 60000}, async t => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(),"deckshare-fixture-"));
@@ -25,7 +26,7 @@ for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the
     if (!game && host.startsWith("game-mode")) args.unshift("--disable-backgrounding-occluded-windows");
     return spawn(require("electron"),args,{...options,windowsHide:false,env:{
       ...process.env,DECKSHARE_FIXTURE_LOG:logfile,DECKSHARE_FIXTURE_LANG:host.slice(-2),
-      DECKSHARE_FIXTURE_SETUP:host.split(" ")[0],DECKSHARE_FIXTURE_MODAL:host.includes("dialog")?"native":"div",DECKSHARE_FIXTURE_GAME:game?"1":"0"
+      DECKSHARE_FIXTURE_SETUP:host.split(" ")[0],DECKSHARE_FIXTURE_GAME:game?"1":"0"
     }});
   }
   let game;
@@ -50,30 +51,13 @@ for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the
   let fixtureSource=original.replace(/foreach \(string name in new string\[\] \{ "Fluxer"[\s\S]*?using \(proc\) pids\.Add\(\(uint\)proc\.Id\);/,
                                        "pids.Add((uint)"+ui.pid+");");
   assert.notEqual(fixtureSource,original);
-  if (host!=="WPF") {
-    const guard = false;
-    fixtureSource=fixtureSource.replace("private static bool Press(Item item, bool tab)", [
-      '[DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr w,int key);',
-      '[DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr w,int key,int style);',
-      '[DllImport("user32.dll")] private static extern bool EnableWindow(IntPtr w,bool on);',
-      'private static bool Press(Item item, bool tab) {',
-      'if (!SameOwner(window)) return false;',
-      'int ex=GetWindowLong(window,-20);',
-      guard?'EnableWindow(window,false);':'SetWindowLong(window,-20,ex|0x08000000);',
-      'try { bool result=DoPress(item,tab); Thread.Sleep(260); return result; }',
-      'finally { if (SameOwner(window)) '+(guard?'EnableWindow(window,true);':'SetWindowLong(window,-20,ex);')+' } }',
-      'private static bool DoPress(Item item, bool tab)'
-    ].join("\n"));
-  }
-  if (host!=="WPF") {
-    fixtureSource=fixtureSource.replace("Item Open, Stop,", "Item Dismiss, Open, Stop,")
-      .replace("ControlType type = e.Cached.ControlType;", 'ControlType type = e.Cached.ControlType; if (name=="Dismiss") view.Dismiss=ReadItem(e,name,false);')
-      .replace('Dismiss(now);','if (now.SamePicker(last) && now.Dismiss!=null && now.Dismiss.Same(last.Dismiss)) Press(now.Dismiss,false);');
-  }
-  // Record only synthetic controls from this fixture when diagnosing a Windows test failure.
-  const marker = "ControlType type = e.Cached.ControlType;";
-  fs.writeFileSync(file,fixtureSource.replace("catch (Exception) {", "catch (Exception ex) { Console.Error.WriteLine(ex.ToString());").replace(marker, marker +
-    ' Console.Error.WriteLine(hwnd+" "+type.ProgrammaticName+" "+name+" enabled="+e.Cached.IsEnabled+" offscreen="+e.Cached.IsOffscreen);'));
+  // Sandbox the shortcut operation to the child process and the test's temporary directory.
+  fixtureSource=fixtureSource.replace('!Is(Path.GetFileName(exe), "Fluxer.exe"', '!Is(Path.GetFileName(exe), "electron.exe"')
+    .replace("Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)",
+      'Path.GetDirectoryName(Environment.GetEnvironmentVariable("DECKSHARE_SOURCE"))');
+  assert.ok(!fixtureSource.includes("SpecialFolder.Desktop"));
+  fixtureSource=fixtureSource.replace("catch (Exception) { output.WriteLine", "catch (Exception ex) { Console.Error.WriteLine(ex); output.WriteLine");
+  fs.writeFileSync(file,fixtureSource);
   if (host.startsWith("checked")) {
     await waitFor("call-open");
     const probe=connect((executable,args,options)=>{
@@ -108,7 +92,7 @@ for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the
   });
   t.after(()=>bridge.close());
   function checkFocus(command) {
-    if (host!=="WPF") assert.doesNotMatch(signals(),/lost-focus|gained-focus|received-escape/,command+"\n"+signals());
+    if (host!=="WPF") assert.doesNotMatch(signals(),/lost-focus|gained-focus|received-escape|call-activated/,command+"\n"+signals());
   }
   async function expect(command, expected) {
     const reply=await bridge.send(command);
@@ -126,6 +110,23 @@ for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the
       await delay(150);
     }
     assert.fail("Expected "+kind+" "+(tab || "")+", saw "+JSON.stringify(v)+"\n"+compiler+"\n"+error+"\n"+signals());
+  }
+  if (/^(checked|covered)/.test(host)) {
+    await expect("scan","setup");
+    await delay(200);
+    checkFocus("setup");
+    return;
+  }
+  if (host.startsWith("game-mode")) {
+    await expect("shortcut","shortcutCreated");
+    await expect("shortcut","shortcutExists");
+    const link=path.join(temp,"Fluxer (DeckShare).lnk");
+    assert.ok(fs.existsSync(link));
+    const verify = require("node:child_process").execFileSync("powershell.exe",[
+      "-NoProfile","-NonInteractive","-Command",
+      '$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:TEST_LINK); [Console]::WriteLine($s.TargetPath); [Console]::WriteLine($s.Arguments)'
+    ],{windowsHide:true,encoding:"utf8",env:{...process.env,TEST_LINK:link}}).trim().split(/\r?\n/);
+    assert.deepEqual(verify.map(x=>x.toLowerCase()),[require("electron").toLowerCase(),"--disable-backgrounding-occluded-windows"]);
   }
   await until("home");
   await expect("open","done");

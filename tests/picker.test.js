@@ -159,7 +159,7 @@ test("a previously open dialog is left alone on Cancel", async () => {
 });
 
 test("missing app, permissions, helper and idle call show a recoverable error", async () => {
-  for (const kind of ["wait","tray","minimized","unreadable","offline","timeout","helper","automation","ambiguous"]) {
+  for (const kind of ["wait","tray","minimized","setup","unreadable","offline","timeout","helper","automation","ambiguous"]) {
     const {picker, bridge} = fixture();
     bridge.kind = kind;
     await picker.start();
@@ -257,6 +257,19 @@ test("the Neo diagnostic and first key press agree about the installed profile",
   assert.ok(!messages.some(m=>m.event==="showAlert"));
 });
 
+test("only the launcher can request the desktop shortcut, independently of the read-only check", async t => {
+  const {deck, bridge, launch, messages} = deckFixture();
+  t.after(()=>deck.dispose());
+  launch("willAppear");
+  const event={event:"sendToPlugin",context:"open",payload:{task:"shortcut"}};
+  await deck.handle({...event,action:TILE});
+  assert.deepEqual(bridge.commands,[]);
+  await deck.handle({...event,action:OPEN});
+  assert.deepEqual(bridge.commands,["shortcut"]);
+  assert.equal(messages.at(-1).event,"sendToPropertyInspector");
+  assert.ok(bridge.closed);
+});
+
 test("SCUF type 8 cannot report Ready or access a Neo profile", async t => {
   const {deck, bridge, messages, launch} = deckFixture(8);
   t.after(()=>deck.dispose());
@@ -324,6 +337,6 @@ test("on Windows the built-in .NET helper can start and scan", {skip: process.pl
   const bridge = connect();
   try {
     const result = await bridge.send("scan");
-    assert.ok(["home","live","picker","wait","offline","tray","minimized","unreadable","ambiguous"].includes(result.kind));
+    assert.ok(["home","live","picker","wait","offline","tray","minimized","setup","unreadable","ambiguous"].includes(result.kind));
   } finally {bridge.close();}
 });

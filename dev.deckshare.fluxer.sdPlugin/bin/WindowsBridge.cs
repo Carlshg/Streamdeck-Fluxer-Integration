@@ -21,7 +21,6 @@ namespace DeckShare
         [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
         [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
         [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
-        [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr key, IntPtr data);
 
         private sealed class Item
         {
@@ -37,7 +36,7 @@ namespace DeckShare
         private sealed class View
         {
             internal string Kind = "wait", Tab = "", Marker = "";
-            internal Item Open, Stop, Manage, MenuStop, Windows, Screens;
+            internal Item Open, Stop, Manage, MenuStop, Windows, Screens, DismissStart, DismissEnd;
             internal List<Item> Rows = new List<Item>();
             internal bool SamePicker(View other)
             {
@@ -96,8 +95,56 @@ namespace DeckShare
             return item;
         }
 
+        private const string GamingFlag = "--disable-backgrounding-occluded-windows";
+        private static readonly Dictionary<uint, bool> gamingProcesses = new Dictionary<uint, bool>();
+        [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr h, out Bounds bounds);
+        [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
+        [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr h, uint flags);
+        [StructLayout(LayoutKind.Sequential)] private struct Bounds { public int left, top, right, bottom; }
+        [StructLayout(LayoutKind.Sequential)] private struct Point { public int x, y; }
+
+        private static bool CanStayInBackground(IntPtr hwnd)
+        {
+            if (hwnd == GetForegroundWindow()) return true;
+            // Accept direct evidence that part of the call window is exposed, e.g. on monitor 2.
+            // These are read-only visibility probes. No pointer movement or clicks.
+            Bounds b;
+            if (GetWindowRect(hwnd, out b))
+            {
+                for (int y = 1; y < 6; y += 2)
+                    for (int x = 1; x < 6; x += 2)
+                    {
+                        Point p = new Point { x = b.left + (b.right - b.left) * x / 6,
+                                              y = b.top + (b.bottom - b.top) * y / 6 };
+                        if (GetAncestor(WindowFromPoint(p), 2) == hwnd) return true;
+                    }
+            }
+            // A covered Electron renderer can stop updating its accessibility tree. Only proceed
+            // if this Fluxer process was started with occlusion backgrounding turned off.
+            uint pid;
+            if (GetWindowThreadProcessId(hwnd, out pid) == 0) return false;
+            bool allowed;
+            if (gamingProcesses.TryGetValue(pid, out allowed)) return allowed;
+            allowed = false;
+            try
+            {
+                using (System.Management.ManagementObject process = new System.Management.ManagementObject(
+                       "Win32_Process.Handle='" + pid.ToString(CultureInfo.InvariantCulture) + "'"))
+                {
+                    string command = process["CommandLine"] as string ?? "";
+                    foreach (string arg in command.Split(' ', '\t'))
+                        if (arg.Trim('"') == GamingFlag) allowed = true;
+                }
+            }
+            catch (Exception) { allowed = false; }
+            gamingProcesses[pid] = allowed;
+            return allowed;
+        }
+
         private static View ReadView(IntPtr hwnd)
         {
+            if (IsIconic(hwnd)) return new View { Kind = "minimized" };
+            if (!CanStayInBackground(hwnd)) return new View { Kind = "setup" };
             View view = ReadControls(hwnd);
             if (view.Kind != "wait" && view.Kind != "unreadable") return view;
 
@@ -153,6 +200,14 @@ namespace DeckShare
                     }
                     continue;
                 }
+                // Fluxer's modal focus manager exposes Dismiss controls on either side of the picker.
+                if (type == ControlType.Button && Is(name, "Dismiss") && e.Cached.IsEnabled)
+                {
+                    if (view.Windows == null && view.Screens == null) view.DismissStart = ReadItem(e, name, false);
+                    else if (view.Windows != null && view.Screens != null && view.DismissEnd == null)
+                        view.DismissEnd = ReadItem(e, name, false);
+                    continue;
+                }
                 // Cards below the scroll area can be invoked directly by accessibility ID.
                 if (type == ControlType.Button && SourceTitle(name).Length > 0)
                     view.Rows.Add(ReadItem(e, name, false));
@@ -176,7 +231,6 @@ namespace DeckShare
             }
             else if (view.Stop != null || view.Manage != null) view.Kind = "live";
             else if (view.Open != null) view.Kind = "home";
-            else if (IsIconic(hwnd)) view.Kind = "minimized";
             else if (nodes.Count == 0) view.Kind = "unreadable";
             return view;
         }
@@ -187,12 +241,65 @@ namespace DeckShare
             return hwnd != IntPtr.Zero && GetWindowThreadProcessId(hwnd, out pid) != 0 && pid == owner;
         }
 
-        private static View FindWindow()
+        private static HashSet<uint> FluxerProcesses()
         {
             HashSet<uint> pids = new HashSet<uint>();
             foreach (string name in new string[] { "Fluxer", "Fluxer Canary", "FluxerCanary", "Fluxer-Canary" })
                 foreach (Process proc in Process.GetProcessesByName(name))
                     using (proc) pids.Add((uint)proc.Id);
+            return pids;
+        }
+
+        // Only called by the explicit button in Stream Deck settings. No app is launched.
+        private static object GamingShortcut()
+        {
+            HashSet<uint> pids = FluxerProcesses();
+            if (pids.Count == 0) return Status("offline");
+            HashSet<uint> visible = new HashSet<uint>();
+            EnumWindows(delegate(IntPtr h, IntPtr ignored) {
+                uint id;
+                GetWindowThreadProcessId(h, out id);
+                if (pids.Contains(id) && IsWindowVisible(h)) visible.Add(id);
+                return true;
+            }, IntPtr.Zero);
+            if (visible.Count == 0) return Status("tray");
+            if (visible.Count != 1) return Status("ambiguous");
+            string exe = null;
+            foreach (uint pid in visible)
+                using (Process proc = Process.GetProcessById((int)pid))
+                    exe = proc.MainModule.FileName;
+            if (String.IsNullOrEmpty(exe) || !File.Exists(exe) || !Path.IsPathRooted(exe) ||
+                !Is(Path.GetFileName(exe), "Fluxer.exe", "Fluxer Canary.exe", "FluxerCanary.exe", "Fluxer-Canary.exe"))
+                return Status("shortcutError");
+            string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            if (!Directory.Exists(desktop)) return Status("shortcutError");
+            string link = Path.Combine(desktop, "Fluxer (DeckShare).lnk");
+            if (File.Exists(link)) return Status("shortcutExists");
+            // Build the shortcut next to the destination and atomically move it without replacing anything.
+            string temp = Path.Combine(desktop, ".deckshare-" + Guid.NewGuid().ToString("N") + ".lnk");
+            try
+            {
+                Type shellType = Type.GetTypeFromProgID("WScript.Shell", true);
+                object shell = Activator.CreateInstance(shellType);
+                object shortcut = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, new object[] {temp});
+                var set = System.Reflection.BindingFlags.SetProperty;
+                Type type = shortcut.GetType();
+                type.InvokeMember("TargetPath", set, null, shortcut, new object[] {exe});
+                type.InvokeMember("WorkingDirectory", set, null, shortcut, new object[] {Path.GetDirectoryName(exe)});
+                type.InvokeMember("Arguments", set, null, shortcut, new object[] {GamingFlag});
+                type.InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, shortcut, null);
+                File.Move(temp, link);
+                return Status("shortcutCreated");
+            }
+            finally
+            {
+                if (File.Exists(temp)) File.Delete(temp);
+            }
+        }
+
+        private static View FindWindow()
+        {
+            HashSet<uint> pids = FluxerProcesses();
             if (pids.Count == 0) return new View { Kind = "offline" };
 
             List<IntPtr> windows = new List<IntPtr>();
@@ -214,7 +321,7 @@ namespace DeckShare
                 {
                     View view = ReadView(h);
                     if (view.Kind == "unreadable") continue;
-                    if (view.Kind == "wait" || view.Kind == "minimized") { fallback = view; continue; }
+                    if (view.Kind == "wait" || view.Kind == "minimized" || view.Kind == "setup") { fallback = view; continue; }
                     uint pid;
                     GetWindowThreadProcessId(h, out pid);
                     if (candidate != null && targetPid != pid) return new View { Kind = "ambiguous" };
@@ -326,7 +433,67 @@ namespace DeckShare
             return null;
         }
 
+        private const int ExStyle = -20, NoActivate = 0x08000000;
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int ReadStyle(IntPtr h, int index);
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] private static extern int WriteStyle(IntPtr h, int index, int style);
+        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+
+        // Electron may activate its window when a web control responds to a UIA action.
+        // Set WS_EX_NOACTIVATE for the duration of a background press on this window only.
+        // The watchdog bounds the change even if the UIA provider stops responding.
+        private sealed class BackgroundPress : IDisposable
+        {
+            private readonly IntPtr handle;
+            private Timer watchdog;
+            private bool restore;
+
+            internal BackgroundPress(IntPtr h)
+            {
+                handle = h;
+                if (!SameOwner(handle)) throw new InvalidOperationException();
+                if (GetForegroundWindow() == handle) return;
+                int style = ReadStyle(handle, ExStyle);
+                if ((style & NoActivate) != 0) return;
+                watchdog = new Timer(delegate(object state) { Dispose(); }, null, Timeout.Infinite, Timeout.Infinite);
+                lock (this)
+                {
+                    restore = true;
+                    watchdog.Change(1800, Timeout.Infinite);
+                    WriteStyle(handle, ExStyle, style | NoActivate);
+                    if ((ReadStyle(handle, ExStyle) & NoActivate) == 0)
+                    {
+                        Dispose();
+                        throw new InvalidOperationException();
+                    }
+                }
+            }
+
+            public void Dispose()
+            {
+                lock (this)
+                {
+                    if (!restore) return;
+                    restore = false;
+                    watchdog.Dispose();
+                    if (!SameOwner(handle)) return;
+                    int style = ReadStyle(handle, ExStyle);
+                    if ((style & NoActivate) != 0) WriteStyle(handle, ExStyle, style & ~NoActivate);
+                }
+            }
+        }
+
         private static bool Press(Item item, bool tab)
+        {
+            if (!SameOwner(window) || IsIconic(window) || !CanStayInBackground(window)) return false;
+            using (new BackgroundPress(window))
+            {
+                bool sent = PressControl(item, tab);
+                if (sent) Thread.Sleep(260); // Let Electron handle its asynchronous accessibility action.
+                return sent;
+            }
+        }
+
+        private static bool PressControl(Item item, bool tab)
         {
             if (!item.Enabled || !item.Element.Current.IsEnabled) return false;
             IElement target = Target(item);
@@ -356,13 +523,12 @@ namespace DeckShare
             return match;
         }
 
-        // Target this exact Fluxer picker even if another application has the keyboard.
-        // Never send Escape through the system input queue or to the foreground window.
+        // Never send keystrokes to the desktop. Leave an unfamiliar modal alone.
         private static void Dismiss(View current)
         {
-            if (!current.SamePicker(last) || !SameOwner(window)) return;
-            PostMessage(window, 0x0100, new IntPtr(27), new IntPtr(0x00010001));
-            PostMessage(window, 0x0101, new IntPtr(27), new IntPtr(unchecked((int)0xc0010001)));
+            if (!current.SamePicker(last) || current.DismissStart == null || current.DismissEnd == null ||
+                !current.DismissStart.Same(last.DismissStart) || !current.DismissEnd.Same(last.DismissEnd)) return;
+            Press(current.DismissEnd, false);
         }
 
         private static object Status(string kind) { return new { kind = kind }; }
@@ -370,6 +536,11 @@ namespace DeckShare
         {
             Item previous = armed;
             armed = null; // Only an immediately preceding, successful arm permits a share.
+            if (line == "shortcut" && last == null)
+            {
+                try { return GamingShortcut(); }
+                catch (Exception) { return Status("shortcutError"); }
+            }
             if (line == "scan")
             {
                 last = Scan();
@@ -380,6 +551,7 @@ namespace DeckShare
             }
             if (last == null || window == IntPtr.Zero) return Status("changed");
             View now = Scan();
+            if (now.Kind == "minimized" || now.Kind == "setup") return Status(now.Kind);
             if (line == "cancel")
             {
                 Dismiss(now);

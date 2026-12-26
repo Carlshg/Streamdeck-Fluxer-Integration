@@ -56,6 +56,7 @@ const back = control("back", "Back", pale);
 const open = home();
 const colors = {screens: cyan, windows: lilac};
 const errorMessages = {
+  setup: ["Gaming", "shortcut"],
   offline: ["Open", "Fluxer"], tray: ["Show", "Fluxer"], gone: ["Reopen", "Fluxer"],
   call: ["Join a", "call"], changed: ["Pick", "again"], helper: ["Helper", "error"],
   timeout: ["Timed", "out"], tabs: ["Check", "picker"], ambiguous: ["Check", "Fluxer"],

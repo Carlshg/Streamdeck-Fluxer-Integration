@@ -7,13 +7,15 @@
 </head>
 <body>
   <button id="call" aria-pressed="false"></button>
-  <dialog aria-label="Test picker">
+  <div role="dialog" aria-modal="true" aria-label="Test picker" id="picker" hidden>
+    <button class="dismiss" tabindex="-1">Dismiss</button>
     <div role="tablist">
       <button role="tab" id="apps"></button>
       <button role="tab" id="displays"></button>
     </div>
     <div id="grid"></div>
-  </dialog>
+    <button class="dismiss" tabindex="-1">Dismiss</button>
+  </div>
   <script src="electron-controls.js"></script>
 </body>
 </html>

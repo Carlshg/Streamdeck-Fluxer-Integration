@@ -2,8 +2,13 @@
 
 const first = document.getElementById("first");
 const test = document.getElementById("test");
+const shortcut = document.getElementById("shortcut");
 const statusLine = document.getElementById("status");
 const messages = {
+  setup: "Start Fluxer using the gaming shortcut or leave part of the call window visible.",
+  shortcutCreated: "Created Fluxer (DeckShare) on your desktop. Quit Fluxer completely, then open that shortcut.",
+  shortcutExists: "Fluxer (DeckShare) already exists on your desktop. Quit Fluxer completely, then launch it from that shortcut.",
+  shortcutError: "Windows could not create the shortcut. See the manual setup in the plugin README.",
   home: "Ready. Fluxer’s Share your screen control is available.",
   live: "A screen share is already active. Press your key for Stop.",
   picker: "Fluxer’s source picker is open.",
@@ -34,11 +39,11 @@ window.connectElgatoStreamDeckSocket = function(port, uuid, event, info, rawActi
   const send = obj => socket.send(JSON.stringify(obj));
   socket.onopen = () => {
     send({event, uuid});
-    first.disabled = test.disabled = false;
+    first.disabled = test.disabled = shortcut.disabled = false;
   };
   socket.onclose = () => {
     clearTimeout(timer);
-    first.disabled = test.disabled = true;
+    first.disabled = test.disabled = shortcut.disabled = true;
   };
   first.onchange = () => send({event:"setSettings", context:uuid, payload:{first:first.value}});
   const report = (result, details = {}) => {
@@ -46,16 +51,18 @@ window.connectElgatoStreamDeckSocket = function(port, uuid, event, info, rawActi
     const model = details.model || ("Device type " + (details.deviceType ?? "unknown"));
     const prefix = details.version ? "DeckShare " + details.version + " · " + model + " · " : "";
     statusLine.textContent = prefix + (messages[result] || "Show the call in Fluxer and try again.");
-    statusLine.dataset.good = ["home","live","picker"].includes(result) ? "yes" : "no";
-    test.disabled = false;
+    statusLine.dataset.good = ["home","live","picker","shortcutCreated","shortcutExists"].includes(result) ? "yes" : "no";
+    test.disabled = shortcut.disabled = false;
   };
-  test.onclick = () => {
-    test.disabled = true;
-    statusLine.textContent = "Looking for Fluxer’s call controls…";
+  const request = task => {
+    test.disabled = shortcut.disabled = true;
+    statusLine.textContent = task==="check" ? "Looking for Fluxer’s call controls…" : "Creating the desktop shortcut…";
     statusLine.removeAttribute("data-good");
     timer = setTimeout(() => report("timeout"), 23000);
-    send({event:"sendToPlugin", action:action.action, context:uuid, payload:{task:"check"}});
+    send({event:"sendToPlugin", action:action.action, context:uuid, payload:{task}});
   };
+  test.onclick = () => request("check");
+  shortcut.onclick = () => request("shortcut");
   socket.onmessage = ({data}) => {
     const msg = JSON.parse(data);
     if (msg.event === "didReceiveSettings") show(msg.payload?.settings);

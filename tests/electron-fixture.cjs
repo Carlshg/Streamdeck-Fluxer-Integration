@@ -30,7 +30,7 @@ app.whenReady().then(async () => {
   view.webContents.on("page-title-updated", (_event,title)=>{
     if (/^[ABCD]$/.test(title)) signal(title);
   });
-  await view.loadFile(path.join(__dirname,"electron-fixture.html"),{query:{language:process.env.DECKSHARE_FIXTURE_LANG,modal:process.env.DECKSHARE_FIXTURE_MODAL}});
+  await view.loadFile(path.join(__dirname,"electron-fixture.html"),{query:{language:process.env.DECKSHARE_FIXTURE_LANG}});
   view.hookWindowMessage(0x0006, w=>{ if (w.readUInt16LE(0)!==0 && fs.existsSync(log)) signal("call-activated"); });
   view.show();
   view.focus();

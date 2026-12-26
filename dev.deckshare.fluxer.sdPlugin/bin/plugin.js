@@ -127,7 +127,7 @@ class Deck {
     this.drop();
     this.lastImages.clear();
   }
-  async check(context) {
+  async check(context, createShortcut = false) {
     const device = this.launchers.get(context);
     const profile = this.profileFor(device);
     const model = profile ? (profile.Name.endsWith("-Neo") ? "Stream Deck Neo" : "Stream Deck +") : "";
@@ -138,6 +138,11 @@ class Deck {
     if (this.session || this.pending || this.probe) return reply("busy");
     const bridge = this.probe = this.createBridge();
     try {
+      if (createShortcut) {
+        const state = await bridge.send("shortcut");
+        if (this.probe === bridge) reply(state.kind);
+        return;
+      }
       let state;
       for (let i = 0; i < 5; i++) {
         state = await bridge.send("scan");
@@ -177,8 +182,10 @@ class Deck {
       for (const [key] of this.launchers) this.image(key, art.home());
       return;
     }
-    if (event === "sendToPlugin" && payload?.task === "check" && this.launchers.has(context))
-      return this.check(context);
+    if (event === "sendToPlugin" && this.launchers.has(context)) {
+      if (payload?.task === "check") return this.check(context);
+      if (payload?.task === "shortcut" && action === OPEN) return this.check(context, true);
+    }
     if (!context || !device || (action !== OPEN && action !== TILE)) return;
     if (event === "willDisappear") {
       this.lastImages.delete(context);

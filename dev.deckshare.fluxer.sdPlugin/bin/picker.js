@@ -1,7 +1,7 @@
 "use strict";
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-const faults = new Set(["offline", "tray", "minimized", "gone", "ambiguous", "unsupported", "automation", "helper", "timeout"]);
+const faults = new Set(["offline", "tray", "minimized", "setup", "gone", "ambiguous", "unsupported", "automation", "helper", "timeout"]);
 const fault = code => Object.assign(new Error("Picker unavailable"), {code});
 
 // A single bounded session owns the Windows helper, the source list and the confirmation.
