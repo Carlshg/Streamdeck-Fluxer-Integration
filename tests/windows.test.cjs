@@ -60,7 +60,9 @@ for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the
   // Probe whether Electron will update a fully covered call window when it is composited
   // transparently for the duration of a command. Restricted to the local test child.
   if (/^(ordinary|fullscreen)/.test(host)) {
+    const promote = host!=="ordinary en";
     const probe = [
+      '[DllImport("user32.dll")] private static extern void NotifyWinEvent(uint evt,IntPtr w,int obj,int child);',
       '[DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(IntPtr w,uint k,byte a,uint f);',
       '[DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr w,IntPtr after,int x,int y,int width,int height,uint flags);',
       '[DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr w,uint cmd);',
@@ -76,7 +78,9 @@ for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the
       '    previousZ=GetWindow(w,3); probeWindow=w;',
       '    WriteStyle(w,ExStyle,originalStyle | NoActivate | 0x80020);',
       '    if (!SetLayeredWindowAttributes(w,0,0,2)) return false;',
-      '    if (!SetWindowPos(w,IntPtr.Zero,0,0,0,0,0x213)) return false;',
+      '    if (!SetWindowPos(w,'+(promote?'new IntPtr(-1)':'IntPtr.Zero')+',0,0,0,0,0x213)) return false;',
+      '    NotifyWinEvent(0x800A,w,0,0);',
+      '    Console.Error.WriteLine("before "+previousZ+" prev "+GetWindow(w,3)+" ex "+ReadStyle(w,ExStyle).ToString("X"));',
       '    Thread.Sleep(210);',
       '    return true;',
       '}',
@@ -84,8 +88,10 @@ for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the
       '    try { return TryCommand(line); } finally {',
       '        uint id;',
       '        if (probeWindow!=IntPtr.Zero && GetWindowThreadProcessId(probeWindow,out id)!=0 && id=='+ui.pid+') {',
+      '            if ((ReadStyle(probeWindow,ExStyle) & 8)!=0) SetWindowPos(probeWindow,new IntPtr(-2),0,0,0,0,0x213);',
       '            SetWindowPos(probeWindow,previousZ,0,0,0,0,0x213);',
       '            WriteStyle(probeWindow,ExStyle,originalStyle);',
+      '            NotifyWinEvent(0x800A,probeWindow,0,0);',
       '        }',
       '        probeWindow=IntPtr.Zero;',
       '    }',

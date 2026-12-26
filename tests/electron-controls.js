@@ -52,3 +52,5 @@ call.onclick=()=>{
   } else if (call.getAttribute("aria-pressed")==="true") setLive(false);
   else { tab(false);dialog.showModal(); }
 };
+
+document.addEventListener("visibilitychange",()=>console.log("page "+document.visibilityState));
