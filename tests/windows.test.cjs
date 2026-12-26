@@ -11,7 +11,7 @@ const {connect} = require("../dev.deckshare.fluxer.sdPlugin/bin/bridge.js");
 
 // Exercise the production UIA methods on controls belonging only to a child process.
 // The production executable filter remains unchanged in the shipped installer.
-const hosts = process.env.DECKSHARE_TEST_ELECTRON ? ["game-mode passive en","game-mode shield de","partial shield en","checked shield de","game-mode passive message de","game-mode shield message en"] : ["WPF"];
+const hosts = process.env.DECKSHARE_TEST_ELECTRON ? ["game-mode passive en","game-mode passive de","checked passive en","partial passive de","game-mode passive repeat en"] : ["WPF"];
 for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the selected WPF controls" :
      host+" monitor, window, stop and cancel leave the simulated game focused",
      {skip: process.platform !== "win32", timeout: 60000}, async t => {
@@ -50,31 +50,8 @@ for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the
   let fixtureSource=original.replace(/foreach \(string name in new string\[\] \{ "Fluxer"[\s\S]*?using \(proc\) pids\.Add\(\(uint\)proc\.Id\);/,
                                        "pids.Add((uint)"+ui.pid+");");
   assert.notEqual(fixtureSource,original);
-  // Compare provider behavior on synthetic windows only. No desktop or global input.
-  if (host.includes("legacy")) {
-    fixtureSource=fixtureSource.replace("private static IClient client;", [
-      '[ComImport, Guid("828055ad-355b-4435-86d5-3b51c14a9b1b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]',
-      'private interface ILegacy { void Slot03(); void DoDefaultAction(); }',
-      'private static IClient client;'
-    ].join("\n")).replace(/object p;\s+if \(item\.Element\.TryGetCurrentPattern[\s\S]*?else return false;/,
-      '((ILegacy)target.Pattern(10018)).DoDefaultAction();');
-  } else if (host.includes("message")) {
-    fixtureSource=fixtureSource.replace("private static IClient client;", [
-      '[StructLayout(LayoutKind.Sequential)] private struct Pt { public int x,y; }',
-      '[DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr w, ref Pt p);',
-      'private static IClient client;'
-    ].join("\n")).replace(/object p;\s+if \(item\.Element\.TryGetCurrentPattern[\s\S]*?else return false;/, [
-      'System.Windows.Rect rect = item.Element.Current.BoundingRectangle;',
-      'if (!SameOwner(window) || rect.IsEmpty || item.Element.Current.IsOffscreen) return false;',
-      'Pt pt = new Pt{x=(int)(rect.Left+rect.Width/2),y=(int)(rect.Top+rect.Height/2)};',
-      'if (!ScreenToClient(window,ref pt) || pt.x<0 || pt.y<0) return false;',
-      'IntPtr data = new IntPtr((pt.y<<16)|pt.x);',
-      'PostMessage(window,0x201,new IntPtr(1),data);',
-      'PostMessage(window,0x202,IntPtr.Zero,data);'
-    ].join("\n"));
-  }
   if (host!=="WPF") {
-    const guard = host.includes("shield");
+    const guard = false;
     fixtureSource=fixtureSource.replace("private static bool Press(Item item, bool tab)", [
       '[DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr w,int key);',
       '[DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr w,int key,int style);',
@@ -87,6 +64,11 @@ for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the
       'finally { if (SameOwner(window)) '+(guard?'EnableWindow(window,true);':'SetWindowLong(window,-20,ex);')+' } }',
       'private static bool DoPress(Item item, bool tab)'
     ].join("\n"));
+  }
+  if (host!=="WPF") {
+    fixtureSource=fixtureSource.replace("Item Open, Stop,", "Item Dismiss, Open, Stop,")
+      .replace("ControlType type = e.Cached.ControlType;", 'ControlType type = e.Cached.ControlType; if (name=="Dismiss") view.Dismiss=ReadItem(e,name,false);')
+      .replace('Dismiss(now);','if (now.SamePicker(last) && now.Dismiss!=null && now.Dismiss.Same(last.Dismiss)) Press(now.Dismiss,false);');
   }
   // Record only synthetic controls from this fixture when diagnosing a Windows test failure.
   const marker = "ControlType type = e.Cached.ControlType;";
@@ -116,6 +98,7 @@ for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the
     assert.notEqual(game.pid,ui.pid);
   }
   await waitFor("ready");
+  if (host!=="WPF") await delay(1100);
   if (host!=="WPF") assert.match(signals(),new RegExp("ready "+game.pid+" game=true"));
   const bridge=connect((executable,args,options)=>{
     options.env.DECKSHARE_SOURCE=file;

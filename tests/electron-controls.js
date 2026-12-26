@@ -12,6 +12,14 @@ if (new URLSearchParams(location.search).get("modal")==="div") {
   panel.close=()=>{panel.hidden=true;call.inert=false;};
   panel.showModal=()=>{panel.hidden=false;call.inert=true;byId("apps").focus();};
   window.addEventListener("keydown",event=>{if(event.key==="Escape") panel.close();});
+  // Fluxer's focus manager places an accessible Dismiss control on either side of the panel.
+  for (const edge of ["prepend","append"]) {
+    const dismiss=document.createElement("button");
+    dismiss.textContent="Dismiss";
+    dismiss.tabIndex=-1;
+    dismiss.onclick=panel.close;
+    panel[edge](dismiss);
+  }
   dialog=panel;
 }
 const call=byId("call");
