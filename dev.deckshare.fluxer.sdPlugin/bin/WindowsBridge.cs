@@ -242,27 +242,104 @@ namespace DeckShare
             return ReadView(window);
         }
 
+        // The managed UIA client implicitly focuses controls before invoking them.
+        // For writes, use CUIAutomation8 with IUIAutomation2.AutoSetFocus disabled.
+        // Slot numbers in these minimal IUnknown interfaces follow UIAutomationClient.h
+        // (including the three inherited IUnknown methods). Unused slots are never called.
+        [ComImport, Guid("34723aff-0c9d-49d0-9896-7ab52df8cd8a"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IClient
+        {
+            void Slot03(); void Slot04(); void Slot05();
+            IElement ElementFromHandle(IntPtr hwnd);
+            void Slot07(); void Slot08(); void Slot09(); void Slot10(); void Slot11(); void Slot12();
+            void Slot13(); void Slot14(); void Slot15(); void Slot16(); void Slot17(); void Slot18();
+            void Slot19(); void Slot20(); void Slot21(); void Slot22();
+            ICondition CreatePropertyCondition(int property, [MarshalAs(UnmanagedType.Struct)] object value);
+            void Slot24(); void Slot25(); void Slot26(); void Slot27(); void Slot28(); void Slot29();
+            void Slot30(); void Slot31(); void Slot32(); void Slot33(); void Slot34(); void Slot35();
+            void Slot36(); void Slot37(); void Slot38(); void Slot39(); void Slot40(); void Slot41();
+            void Slot42(); void Slot43(); void Slot44(); void Slot45(); void Slot46(); void Slot47();
+            void Slot48(); void Slot49(); void Slot50(); void Slot51(); void Slot52(); void Slot53();
+            void Slot54(); void Slot55(); void Slot56(); void Slot57();
+            [return: MarshalAs(UnmanagedType.Bool)] bool ReadAutoSetFocus();
+            void WriteAutoSetFocus([MarshalAs(UnmanagedType.Bool)] bool enabled);
+        }
+
+        [ComImport, Guid("352ffba8-0973-437c-a61f-f64cafd81df9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface ICondition { }
+
+        [ComImport, Guid("14314595-b4bc-4055-95f2-58f2e42c9855"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IElements
+        {
+            int Count();
+            IElement At(int index);
+        }
+
+        [ComImport, Guid("d22108aa-8ac5-49a5-837b-37bbb3d7591e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IElement
+        {
+            void Slot03();
+            [return: MarshalAs(UnmanagedType.SafeArray, SafeArraySubType = VarEnum.VT_I4)] int[] GetRuntimeId();
+            void Slot05();
+            IElements FindAll(TreeScope scope, ICondition condition);
+            void Slot07(); void Slot08(); void Slot09();
+            [return: MarshalAs(UnmanagedType.Struct)] object Property(int id);
+            void Slot11(); void Slot12(); void Slot13(); void Slot14(); void Slot15();
+            [return: MarshalAs(UnmanagedType.IUnknown)] object Pattern(int id);
+        }
+
+        [ComImport, Guid("fb377fbe-8ea6-46d5-9c73-6499642d3059"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IInvoke { void Invoke(); }
+
+        [ComImport, Guid("a8efa66a-0fda-421a-9194-38021f3578ea"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface ISelection { void Select(); }
+
+        [ComImport, Guid("94cf8058-9b8d-4ab9-8bfd-4cd0a33c8c70"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IToggle { void Toggle(); }
+
+        private static IClient client;
+
+        private static IElement Target(Item item)
+        {
+            if (client == null)
+            {
+                Guid classId = new Guid("e22ad333-b25f-460c-83d0-0581107395c9");
+                client = (IClient)Activator.CreateInstance(Type.GetTypeFromCLSID(classId));
+                client.WriteAutoSetFocus(false);
+            }
+            if (client.ReadAutoSetFocus() || !SameOwner(window)) return null;
+            // Bind the non-focusing client to the exact control the scanner validated.
+            string name = item.Element.Current.Name;
+            if (name == null || item.Name != name.Trim()) return null;
+            IElement root = client.ElementFromHandle(window);
+            ICondition byName = client.CreatePropertyCondition(AutomationElement.NameProperty.Id, name);
+            IElements matches = root.FindAll(TreeScope.Descendants, byName);
+            int count = matches.Count();
+            for (int i = 0; i < count; ++i)
+            {
+                IElement el = matches.At(i);
+                if (String.Join(".", el.GetRuntimeId()) == item.Id &&
+                    name == (string)el.Property(AutomationElement.NameProperty.Id) &&
+                    (bool)el.Property(AutomationElement.IsEnabledProperty.Id))
+                    return el;
+            }
+            return null;
+        }
+
         private static bool Press(Item item, bool tab)
         {
+            if (!item.Enabled || !item.Element.Current.IsEnabled) return false;
+            IElement target = Target(item);
+            if (target == null) return false;
             object p;
-            if (!item.Enabled || !item.Element.Current.IsEnabled || item.Name != (item.Element.Current.Name ?? "").Trim())
-                return false;
             if (item.Element.TryGetCurrentPattern(InvokePattern.Pattern, out p))
-            {
-                ((InvokePattern)p).Invoke();
-                return true;
-            }
-            if (tab && item.Element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out p))
-            {
-                ((SelectionItemPattern)p).Select();
-                return true;
-            }
-            if (!tab && item.Element.TryGetCurrentPattern(TogglePattern.Pattern, out p))
-            {
-                ((TogglePattern)p).Toggle();
-                return true;
-            }
-            return false;
+                ((IInvoke)target.Pattern(InvokePattern.Pattern.Id)).Invoke();
+            else if (tab && item.Element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out p))
+                ((ISelection)target.Pattern(SelectionItemPattern.Pattern.Id)).Select();
+            else if (!tab && item.Element.TryGetCurrentPattern(TogglePattern.Pattern, out p))
+                ((IToggle)target.Pattern(TogglePattern.Pattern.Id)).Toggle();
+            else return false;
+            return true;
         }
 
         private static Item Match(View current, Item expected)

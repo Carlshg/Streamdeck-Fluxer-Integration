@@ -21,7 +21,7 @@ function connect(spawnChild = spawn) {
     env: {...process.env, DECKSHARE_SOURCE: path.join(__dirname, "WindowsBridge.cs")}
   });
   const reader = readline.createInterface({input: child.stdout, crlfDelay: Infinity});
-  let pending = null, dead = false;
+  let pending = null, dead = false, started = false;
   function finish(data) {
     if (!pending) return;
     clearTimeout(pending.timer);
@@ -45,6 +45,7 @@ function connect(spawnChild = spawn) {
     try {
       const parsed = JSON.parse(line);
       if (typeof parsed.kind !== "string") throw new Error();
+      started = true;
       finish(parsed);
     } catch { close(); }
   });
@@ -52,7 +53,8 @@ function connect(spawnChild = spawn) {
     if (dead || pending || !/^(?:scan|open|screens|windows|arm [0-9]+|share|stop|cancel)$/.test(command))
       return Promise.resolve({kind: "helper"});
     return new Promise(resolve => {
-      pending = {resolve, timer: setTimeout(() => close("timeout"), 9500)};
+      // The first reply also includes Windows PowerShell startup and in-memory compilation.
+      pending = {resolve, timer: setTimeout(() => close("timeout"), started ? 9500 : 18000)};
       child.stdin.write(command + "\n", "ascii");
     });
   }

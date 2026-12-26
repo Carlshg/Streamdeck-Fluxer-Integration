@@ -53,7 +53,7 @@ window.connectElgatoStreamDeckSocket = function(port, uuid, event, info, rawActi
     test.disabled = true;
     statusLine.textContent = "Looking for Fluxer’s call controls…";
     statusLine.removeAttribute("data-good");
-    timer = setTimeout(() => report("timeout"), 14000);
+    timer = setTimeout(() => report("timeout"), 23000);
     send({event:"sendToPlugin", action:action.action, context:uuid, payload:{task:"check"}});
   };
   socket.onmessage = ({data}) => {

@@ -21,7 +21,7 @@ for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the
   const logfile=path.join(temp,"fixture.log");
   const options={windowsHide:true,stdio:["ignore","pipe","pipe"]};
   function electron(game) {
-    const args = [path.join(__dirname,"electron-fixture.cjs")];
+    const args = ["--user-data-dir="+path.join(temp,game?"game":"call"),path.join(__dirname,"electron-fixture.cjs")];
     if (!game && host.startsWith("game-mode")) args.unshift("--disable-backgrounding-occluded-windows");
     return spawn(require("electron"),args,{...options,windowsHide:false,env:{
       ...process.env,DECKSHARE_FIXTURE_LOG:logfile,DECKSHARE_FIXTURE_LANG:host.slice(-2),
@@ -36,10 +36,10 @@ for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the
   const signals=()=>host==="WPF" ? output : (fs.existsSync(logfile) ? fs.readFileSync(logfile,"utf8") : "");
   ui.stdout.on("data", bytes=>{output+=bytes;});
   ui.stderr.on("data", bytes=>{error+=bytes;});
-  t.after(()=>{
+  t.after(async ()=>{
     ui.kill();
     game?.kill();
-    fs.rmSync(temp,{recursive:true,force:true});
+    await fs.promises.rm(temp,{recursive:true,force:true,maxRetries:8});
   });
   assert.ok(Number.isInteger(ui.pid) && ui.pid>0);
   async function waitFor(message) {
@@ -52,7 +52,7 @@ for (const host of hosts) test(host==="WPF" ? "Windows UI Automation invokes the
   assert.notEqual(fixtureSource,original);
   // Record only synthetic controls from this fixture when diagnosing a Windows test failure.
   const marker = "ControlType type = e.Cached.ControlType;";
-  fs.writeFileSync(file,fixtureSource.replace(marker, marker +
+  fs.writeFileSync(file,fixtureSource.replace("catch (Exception) {", "catch (Exception ex) { Console.Error.WriteLine(ex.ToString());").replace(marker, marker +
     ' Console.Error.WriteLine(hwnd+" "+type.ProgrammaticName+" "+name+" enabled="+e.Cached.IsEnabled+" offscreen="+e.Cached.IsOffscreen);'));
   if (host.startsWith("checked")) {
     await waitFor("call-open");
